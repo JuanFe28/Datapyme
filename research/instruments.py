@@ -26,7 +26,7 @@ def validate_answers(category,form,complete):
         if not applicable(category,code,form):
             result[code]=None if q['kind']=='number' else ''; continue
         value=form.getlist(code) if q['kind']=='multi' else str(form.get(code,'')).strip()
-        required=q['required'] or (category=='mercado' and code=='M14') or (category=='prototipo' and code=='V11')
+        required=q['required'] or (category=='prototipo' and code=='V11')
         if complete and required and not value: errors[code]='Completa esta respuesta.'
         if q['kind'] in ('select','multi'):
             selected=value if isinstance(value,list) else ([value] if value else [])

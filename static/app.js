@@ -104,7 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const code = question.dataset.question;
       const kind = question.dataset.kind;
       if(!condition(code)) return null;
-      const required = question.dataset.required === 'yes' || code === 'M14' || code === 'V11';
+      const required = question.dataset.required === 'yes' || code === 'V11';
 
       if(kind === 'select'){
         const val = question.querySelector('select')?.value?.trim() || '';
@@ -156,7 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
         question.hidden = !visible;
         const inputs = [...question.querySelectorAll('input,textarea,select')];
         inputs.forEach(input => {
-          if(!visible) input.disabled = true;
+          input.disabled = !visible;
         });
 
         if(!visible) continue;
@@ -170,7 +170,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ? selected.length > 0
           : inputs.some(input => input.value.trim() !== '');
 
-        const required = question.dataset.required === 'yes' || code === 'M14' || code === 'V11';
+        const required = question.dataset.required === 'yes' || code === 'V11';
         if(required){
           total++;
           if(filled){
@@ -180,6 +180,8 @@ document.addEventListener('DOMContentLoaded', () => {
           } else {
             question.classList.remove('question-ok');
           }
+        } else {
+          clearQuestionError(question);
         }
       }
 
@@ -257,7 +259,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(firstInvalid){
           firstInvalid.classList.add('pulse-highlight');
           firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          const focusable = firstInvalid.querySelector('select, input:not([type=hidden]):not([disabled]), textarea');
+          const focusable = firstInvalid.querySelector('select:not([disabled]), input:not([type=hidden]):not([disabled]), textarea:not([disabled])');
           if(focusable){
             try { focusable.focus(); } catch(_) {}
           }
@@ -290,6 +292,11 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     update();
+    window.addEventListener('pageshow', () => {
+      const submitBtn = survey.querySelector('button[type="submit"]');
+      if(submitBtn) submitBtn.disabled = false;
+      update();
+    });
   }
 
   const analysisElement=document.getElementById('analysisData');

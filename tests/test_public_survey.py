@@ -298,3 +298,60 @@ def test_microempresa_mapping_and_eligibility(client):
         analysis = build_analysis(db, comps, responses)
         assert analysis['stats']['valid_surveys'] >= 1
         assert analysis['sizes']['Pequeña'] >= 1
+
+
+def test_public_survey_m14_optional_and_client_unlock(client, admin_client):
+    from pathlib import Path
+    from research.models import Response
+
+    js_source = (Path(__file__).resolve().parents[1] / 'static' / 'app.js').read_text(encoding='utf-8')
+    assert 'input.disabled = !visible;' in js_source
+    assert "code === 'M14'" not in js_source
+
+    add_company(admin_client, name='Comercio M14 Opcional Test')
+    add_company(admin_client, name='Comercio M14 Lleno Test')
+    secret = client.app.state.settings.secret
+    token = generate_survey_token(secret, 1)
+    token2 = generate_survey_token(secret, 2)
+    client.cookies.clear()
+
+    html = client.get(f'/encuesta/{token}').text
+    assert 'required' not in html.split('id="M14"')[1].split('</textarea>')[0]
+
+    base_data = {
+        'consent': 'yes',
+        'website_url': '',
+        'M04': 'Propietario o socio',
+        'M05': 'Alimentos y bebidas',
+        'M06': '1',
+        'M07': ['Facturación / punto de venta'],
+        'M08': ['Software de inventarios'],
+        'M09': 'Diariamente',
+        'M10': ['Datos dispersos'],
+        'M11': '5',
+        'M12': ['Existencias y alertas'],
+        'M13': 'Sí',
+        'M14': '',
+        'M15': ['Precio'],
+        'M16': '4',
+        'M17': 'Inventarios y existencias',
+        'M18': ['Precio accesible'],
+        'M19': 'Suscripción mensual',
+        'M20': '',
+        'M21': 'Sí',
+        'M22': '',
+        'M23': 'Respondida directamente por la empresa',
+    }
+    res_empty = client.post(f'/encuesta/{token}', data=base_data)
+    assert res_empty.status_code == 200
+    assert '¡Muchas gracias por su valiosa colaboración!' in res_empty.text
+    with client.app.state.Session() as db:
+        saved = db.query(Response).filter_by(company_id=1, category='mercado').one()
+        assert saved.data['M14'] == ''
+
+    filled_data = dict(base_data, M14='Excel lento')
+    res_filled = client.post(f'/encuesta/{token2}', data=filled_data)
+    assert res_filled.status_code == 200
+    with client.app.state.Session() as db:
+        saved2 = db.query(Response).filter_by(company_id=2, category='mercado').one()
+        assert saved2.data['M14'] == 'Excel lento'

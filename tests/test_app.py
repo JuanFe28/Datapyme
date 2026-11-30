@@ -109,12 +109,16 @@ def test_consent_and_conditional_validation(admin_client):
     data=survey_data(admin_client,consent='',M13='Sí',M14='')
     assert admin_client.post('/instrumentos/mercado',data=data).status_code==422
     data['consent']='yes'
-    assert admin_client.post('/instrumentos/mercado',data=data).status_code==422
-    data.update(M13='No',M14='Ignorar por salto',M19='Solo una opción gratuita',M20='99999')
     assert admin_client.post('/instrumentos/mercado',data=data).status_code==200
     with admin_client.app.state.Session() as db:
-        r=db.query(Response).one(); assert r.data['M14']=='' and r.data['M20'] is None
+        r=db.query(Response).filter_by(company_id=1).one(); assert r.data['M14']==''
         assert r.participant_code.startswith('P-')
+    add_company(admin_client,name='Empresa salto QA')
+    skip_data=survey_data(admin_client,company_id=2,M13='No',M14='Ignorar por salto',M19='Solo una opción gratuita',M20='99999')
+    assert admin_client.post('/instrumentos/mercado',data=skip_data).status_code==200
+    with admin_client.app.state.Session() as db:
+        r2=db.query(Response).filter_by(company_id=2).one(); assert r2.data['M14']=='' and r2.data['M20'] is None
+        assert r2.participant_code.startswith('P-')
 
 def test_exclusive_multi_and_duplicate_choices(admin_client):
     add_company(admin_client)
