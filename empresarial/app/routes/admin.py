@@ -18,12 +18,19 @@ from app.core.dependencies import (
     get_db,
     get_superadmin_user,
 )
-from app.core.models import SessionToken, Tenant, User, utcnow
+from app.core.models import CompanyUIPreference, SessionToken, Tenant, User, utcnow
 from app.core.provisioning_service import provision_real_client_tenant
 from app.core.research_sync_service import (
+    DENSITY_LABELS,
+    FOCUS_LABELS,
+    _build_whatsapp_handoff,
     build_credentials_report_csv,
+    build_whatsapp_followup,
+    build_whatsapp_url,
+    format_whatsapp_e164_co,
     generate_temp_password,
     list_real_client_credentials,
+    normalize_username,
     sync_research_companies,
 )
 from app.core.schemas import DeletionRequestPayload, ProvisionTenantRequest
@@ -35,6 +42,72 @@ from app.telemetry.impact_service import (
 )
 
 router = APIRouter(tags=["admin"])
+
+
+def _resolve_base_url(request: Request) -> str:
+    root_path = request.scope.get("root_path", "").rstrip("/")
+    scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
+    host = request.headers.get("host") or request.url.netloc
+    return f"{scheme}://{host}{root_path}" if host else root_path
+
+
+def _build_client_invite_payload(db: Session, user: User, base_url: str) -> dict:
+    tenant = db.get(Tenant, user.tenant_id) if user.tenant_id else None
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+    pref = db.query(CompanyUIPreference).filter_by(tenant_id=tenant.id).first()
+    focus = pref.primary_focus if pref else "balanced"
+    density = pref.preferred_chart_density if pref else "standard"
+    focus_label = FOCUS_LABELS.get(focus, focus)
+    density_label = DENSITY_LABELS.get(density, density)
+    trade_name = tenant.trade_name or tenant.legal_name
+    username = user.username or normalize_username(trade_name)
+    has_phone = bool(format_whatsapp_e164_co(user.phone))
+
+    if user.must_change_password:
+        password = generate_temp_password()
+        user.password_hash = hash_password(password)
+        user.failed_logins, user.locked_until = 0, None
+        for session in db.query(SessionToken).filter_by(user_id=user.id, revoked_at=None):
+            session.revoked_at = utcnow()
+        db.commit()
+        wa_text = _build_whatsapp_handoff(
+            owner_full_name=user.full_name,
+            trade_name=trade_name,
+            username=username,
+            phone=user.phone,
+            email=user.email,
+            temp_password=password,
+            focus_label=focus_label,
+            density_label=density_label,
+            access_url=base_url,
+        )
+        return {
+            "user_id": user.id,
+            "mode": "initial_invite",
+            "temporary_password": password,
+            "shown_once": True,
+            "whatsapp_handoff_text": wa_text,
+            "whatsapp_url": build_whatsapp_url(user.phone, wa_text),
+            "has_phone": has_phone,
+        }
+
+    wa_text = build_whatsapp_followup(
+        owner_full_name=user.full_name,
+        trade_name=trade_name,
+        username=username,
+        phone=user.phone,
+        access_url=base_url,
+    )
+    return {
+        "user_id": user.id,
+        "mode": "followup",
+        "temporary_password": None,
+        "shown_once": False,
+        "whatsapp_handoff_text": wa_text,
+        "whatsapp_url": build_whatsapp_url(user.phone, wa_text),
+        "has_phone": has_phone,
+    }
 
 
 @router.get("/admin/impacto", response_class=HTMLResponse, include_in_schema=False)
@@ -66,10 +139,14 @@ def render_superadmin_impact(
     ensure_production_account(request, db, user)
 
     telemetry = compute_platform_impact_telemetry(db=db, k_threshold=3)
-    scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
-    host = request.headers.get("host") or request.url.netloc
-    base_url = f"{scheme}://{host}{root_path}" if host else root_path
+    base_url = _resolve_base_url(request)
     real_clients = list_real_client_credentials(db, access_url=base_url)
+    adoption_counts = {
+        "all": len(real_clients),
+        "pending_login": sum(1 for c in real_clients if c["adoption_status"] == "pending_login"),
+        "activated_no_data": sum(1 for c in real_clients if c["adoption_status"] == "activated_no_data"),
+        "active_with_data": sum(1 for c in real_clients if c["adoption_status"] == "active_with_data"),
+    }
     templates = request.app.state.templates
     return templates.TemplateResponse(
         request=request,
@@ -79,6 +156,7 @@ def render_superadmin_impact(
             "current_user": user,
             "telemetry": telemetry,
             "real_clients": real_clients,
+            "adoption_counts": adoption_counts,
             "active_token": raw_token,
             "root_path": root_path,
         },
@@ -178,6 +256,7 @@ def reset_client_mfa_endpoint(
 @router.post("/api/admin/users/{user_id}/reset-temporary-password")
 def reset_pending_password(
     user_id: str,
+    request: Request,
     _admin: User = Depends(get_superadmin_user),
     db: Session = Depends(get_db),
 ):
@@ -189,13 +268,21 @@ def reset_pending_password(
             status_code=409,
             detail="La cuenta ya fue activada; este control solo renueva claves iniciales.",
         )
-    password = generate_temp_password()
-    user.password_hash = hash_password(password)
-    user.failed_logins, user.locked_until = 0, None
-    for session in db.query(SessionToken).filter_by(user_id=user.id, revoked_at=None):
-        session.revoked_at = utcnow()
-    db.commit()
-    return {"user_id": user.id, "temporary_password": password, "shown_once": True}
+    return _build_client_invite_payload(db, user, _resolve_base_url(request))
+
+
+@router.post("/api/admin/users/{user_id}/whatsapp-invite")
+def generate_client_whatsapp_invite(
+    user_id: str,
+    request: Request,
+    _admin: User = Depends(get_superadmin_user),
+    db: Session = Depends(get_db),
+):
+    """Genera el mensaje de WhatsApp con clave temporal nueva (si está pendiente) o seguimiento amigable."""
+    user = db.get(User, user_id)
+    if not user or user.role != "owner" or not user.is_active:
+        raise HTTPException(status_code=404, detail="Usuario de empresa no encontrado.")
+    return _build_client_invite_payload(db, user, _resolve_base_url(request))
 
 
 @router.get("/api/admin/impact")

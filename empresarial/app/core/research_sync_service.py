@@ -8,16 +8,17 @@ import re
 import secrets
 import sqlite3
 import unicodedata
+import urllib.parse
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.models import CompanyUIPreference, Tenant, User, UserViewSetting
+from app.core.models import CompanyUIPreference, Product, Sale, Tenant, User, UserViewSetting
 from app.core.provisioning_service import DENSITY_LABELS, FOCUS_LABELS
 from app.core.security import hash_password
 from app.telemetry.impact_service import is_demo_or_synthetic_tenant, normalize_real_subsector
@@ -160,6 +161,24 @@ def load_companies_from_research_database(database_url: str) -> list[dict[str, A
     return _normalize_research_rows([tuple(r) for r in rows])
 
 
+def format_whatsapp_e164_co(phone: str | None) -> str | None:
+    """Normaliza un celular colombiano al formato E.164 sin `+` para enlaces `wa.me`."""
+    digits = re.sub(r"\D+", "", phone or "")
+    if len(digits) == 10 and digits.startswith("3"):
+        return f"57{digits}"
+    if len(digits) == 12 and digits.startswith("573"):
+        return digits
+    return None
+
+
+def build_whatsapp_url(phone: str | None, message: str) -> str | None:
+    """Construye un enlace directo `https://wa.me/...` con el mensaje codificado."""
+    e164 = format_whatsapp_e164_co(phone)
+    if not e164:
+        return None
+    return f"https://wa.me/{e164}?text={urllib.parse.quote(message, safe='')}"
+
+
 def _build_whatsapp_handoff(
     *,
     owner_full_name: str,
@@ -171,18 +190,67 @@ def _build_whatsapp_handoff(
     focus_label: str,
     density_label: str,
     access_url: str,
+    video_url: str | None = None,
 ) -> str:
     login_link = f"{access_url.rstrip('/')}/login" if access_url else "/login"
-    phone_note = f" o {phone}" if phone else ""
+    phone_note = f" (o tu celular {phone})" if phone else ""
+    v_url = (
+        video_url
+        if video_url is not None
+        else (os.getenv("VIDEO_GUIDE_INTRO_URL") or "").strip() or None
+    )
+    video_line = f"\nVideo guía rápido (1 min): {v_url}\n" if v_url else "\n"
     return (
-        f"Hola {owner_full_name}, ya está lista tu cuenta privada de Datapyme Empresarial para {trade_name}.\n\n"
-        f"Enlace de acceso: {login_link}\n"
-        f"Usuario corto: {username}{phone_note}\n"
-        f"Correo: {email}\n"
-        f"Contraseña temporal: {temp_password}\n"
-        f"Configuración adaptada a tu negocio: {focus_label} (Densidad {density_label}).\n\n"
-        "Al entrar por primera vez, el sistema te pedirá crear tu contraseña privada, aceptar la "
-        "política de privacidad (Ley 1581) y te guiará con un recorrido interactivo de arranque."
+        f"Hola {owner_full_name}, ¿cómo estás? Te saludamos el equipo de estudiantes de las "
+        f"Unidades Tecnológicas de Santander (UTS) del proyecto Datapyme.\n\n"
+        f"Hace poco nos colaboraste amablemente respondiendo la encuesta de estudio de mercado "
+        f"para {trade_name}, y con base en tus respuestas ya dejamos lista tu cuenta privada y "
+        f"gratuita en la plataforma Datapyme Empresarial para que puedas probarla en tu negocio "
+        f"y apoyarnos con nuestro proyecto de grado.\n\n"
+        f"Datos de ingreso para {trade_name}:\n"
+        f"- Enlace: {login_link}\n"
+        f"- Usuario corto: {username}{phone_note}\n"
+        f"- Correo: {email}\n"
+        f"- Contraseña temporal: {temp_password}\n"
+        f"- Vista adaptada a tu negocio: {focus_label} (Densidad {density_label})\n\n"
+        "Al entrar por primera vez, el sistema te pedirá crear tu propia contraseña y te guiará "
+        "paso a paso en menos de 2 minutos."
+        f"{video_line}"
+        "Si tienes cualquier duda o necesitas ayuda para subir tus productos o tu Excel, "
+        "nos puedes escribir por este mismo chat. ¡Muchas gracias por apoyarnos!"
+    )
+
+
+def build_whatsapp_followup(
+    *,
+    owner_full_name: str,
+    trade_name: str,
+    username: str,
+    phone: str | None,
+    access_url: str,
+    video_url: str | None = None,
+) -> str:
+    """Construye el mensaje cordial de seguimiento para cuentas ya activadas sin reiniciar su clave."""
+    login_link = f"{access_url.rstrip('/')}/login" if access_url else "/login"
+    phone_note = f" (o tu celular {phone})" if phone else ""
+    v_url = (
+        video_url
+        if video_url is not None
+        else (os.getenv("VIDEO_GUIDE_INTRO_URL") or "").strip() or None
+    )
+    video_line = f"\nVideo guía rápido (1 min): {v_url}\n" if v_url else "\n"
+    return (
+        f"Hola {owner_full_name}, ¿cómo vas? Te saludamos nuevamente el equipo de estudiantes "
+        f"de las Unidades Tecnológicas de Santander (UTS) del proyecto Datapyme.\n\n"
+        f"Muchas gracias por haber activado la cuenta de {trade_name}. Vimos que ya completaste "
+        "el ingreso inicial y queríamos invitarte a dar el siguiente paso probando la plataforma "
+        "con tus primeros productos o ventas (puedes crearlos en segundos o subir tu archivo de Excel).\n\n"
+        f"- Enlace de acceso: {login_link}\n"
+        f"- Tu usuario: {username}{phone_note} (ingresas con la contraseña que ya creaste)\n"
+        f"{video_line}"
+        "Tu uso real es clave para validar nuestro proyecto de grado y además te sirve gratis "
+        "para controlar inventario, ganancias y alertas de agotado. Si quieres que te ayudemos "
+        "a cargar tu catálogo por aquí, solo avísanos. ¡Muchas gracias!"
     )
 
 
@@ -367,7 +435,7 @@ def list_real_client_credentials(
     db: Session,
     access_url: str = "",
 ) -> list[dict[str, Any]]:
-    """Lista todas las empresas reales (no demos) para gestión de entrega y soporte MFA."""
+    """Lista todas las empresas reales (no demos) para gestión de entrega, adopción y soporte MFA."""
     tenants = [
         t
         for t in db.query(Tenant)
@@ -375,6 +443,20 @@ def list_real_client_credentials(
         .all()
         if not is_demo_or_synthetic_tenant(db, t)
     ]
+    prod_counts = {
+        tid: int(cnt)
+        for tid, cnt in db.query(Product.tenant_id, func.count(Product.id))
+        .filter(Product.is_training_data.is_(False))
+        .group_by(Product.tenant_id)
+        .all()
+    }
+    sale_counts = {
+        tid: int(cnt)
+        for tid, cnt in db.query(Sale.tenant_id, func.count(Sale.id))
+        .filter(Sale.is_training_data.is_(False))
+        .group_by(Sale.tenant_id)
+        .all()
+    }
     rows: list[dict[str, Any]] = []
     for tenant in tenants:
         user = db.query(User).filter_by(tenant_id=tenant.id, role="owner").first()
@@ -386,6 +468,18 @@ def list_real_client_credentials(
         focus_label = FOCUS_LABELS.get(focus, focus)
         density_label = DENSITY_LABELS.get(density, density)
 
+        trade_name = tenant.trade_name or tenant.legal_name
+        username = user.username or normalize_username(trade_name)
+        products_count = prod_counts.get(tenant.id, 0)
+        sales_count = sale_counts.get(tenant.id, 0)
+
+        if user.must_change_password:
+            adoption_status = "pending_login"
+        elif products_count > 0 or sales_count > 0:
+            adoption_status = "active_with_data"
+        else:
+            adoption_status = "activated_no_data"
+
         if tenant.research_company_id and user.must_change_password:
             temp_disp = "(No recuperable; solicite una nueva clave temporal)"
         elif user.must_change_password:
@@ -393,34 +487,53 @@ def list_real_client_credentials(
         else:
             temp_disp = "(Ya activada por cliente)"
 
+        if user.must_change_password:
+            wa_text = _build_whatsapp_handoff(
+                owner_full_name=user.full_name,
+                trade_name=trade_name,
+                username=username,
+                phone=user.phone,
+                email=user.email,
+                temp_password=temp_disp,
+                focus_label=focus_label,
+                density_label=density_label,
+                access_url=access_url,
+            )
+        else:
+            wa_text = build_whatsapp_followup(
+                owner_full_name=user.full_name,
+                trade_name=trade_name,
+                username=username,
+                phone=user.phone,
+                access_url=access_url,
+            )
+
+        wa_phone = format_whatsapp_e164_co(user.phone)
         rows.append(
             {
                 "tenant_id": tenant.id,
                 "user_id": user.id,
                 "research_company_id": tenant.research_company_id,
-                "trade_name": tenant.trade_name or tenant.legal_name,
+                "trade_name": trade_name,
                 "owner_full_name": user.full_name,
                 "username": user.username or "",
                 "phone": user.phone or "",
+                "wa_phone": wa_phone or "",
+                "has_whatsapp_phone": bool(wa_phone),
                 "email": user.email,
                 "temporary_password": temp_disp,
                 "must_change_password": bool(user.must_change_password),
                 "mfa_enabled": bool(user.mfa_enabled),
+                "products_count": products_count,
+                "sales_count": sales_count,
+                "adoption_status": adoption_status,
+                "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
                 "primary_focus": focus,
                 "primary_focus_label": focus_label,
                 "density": density,
                 "density_label": density_label,
-                "whatsapp_handoff_text": _build_whatsapp_handoff(
-                    owner_full_name=user.full_name,
-                    trade_name=tenant.trade_name or tenant.legal_name,
-                    username=user.username or normalize_username(tenant.trade_name or tenant.legal_name),
-                    phone=user.phone,
-                    email=user.email,
-                    temp_password=temp_disp,
-                    focus_label=focus_label,
-                    density_label=density_label,
-                    access_url=access_url,
-                ),
+                "whatsapp_handoff_text": wa_text,
+                "whatsapp_url": build_whatsapp_url(user.phone, wa_text),
             }
         )
     return rows

@@ -505,11 +505,33 @@
 
       <div id="sync-status-msg" style="display: none; margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; font-size: 13px;"></div>
 
+      {% set ac = adoption_counts | default({'all': (real_clients | default([]) | length), 'pending_login': 0, 'activated_no_data': 0, 'active_with_data': 0}) %}
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px; background: var(--surface-subtle); border-radius: 10px; border: var(--border-subtle);">
+        <div id="client-adoption-filters" style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button type="button" class="btn btn-primary btn-adoption-filter" data-filter="all" style="font-size: 12px; padding: 5px 12px; min-height: 32px;">
+            Todas ({{ ac.all }})
+          </button>
+          <button type="button" class="btn btn-secondary btn-adoption-filter" data-filter="pending_login" style="font-size: 12px; padding: 5px 12px; min-height: 32px;">
+            Pendientes de ingreso ({{ ac.pending_login }})
+          </button>
+          <button type="button" class="btn btn-secondary btn-adoption-filter" data-filter="activated_no_data" style="font-size: 12px; padding: 5px 12px; min-height: 32px;">
+            Activadas sin datos ({{ ac.activated_no_data }})
+          </button>
+          <button type="button" class="btn btn-secondary btn-adoption-filter" data-filter="active_with_data" style="font-size: 12px; padding: 5px 12px; min-height: 32px;">
+            Activas con datos ({{ ac.active_with_data }})
+          </button>
+        </div>
+        <div style="font-size: 11.5px; color: var(--ink-secondary); max-width: 460px;">
+          Al pulsar <strong>Enviar WhatsApp</strong> en una empresa pendiente, se genera una clave temporal nueva completa y se abre el chat directo. En empresas ya activadas se envía un recordatorio sin cambiar su clave.
+        </div>
+      </div>
+
       <div class="table-responsive">
         <table class="data-table">
           <thead>
             <tr>
               <th>Empresa</th>
+              <th>Estado de Uso</th>
               <th>Usuario Corto</th>
               <th>Celular / Correo</th>
               <th>Clave Temporal</th>
@@ -520,10 +542,22 @@
           </thead>
           <tbody id="real-clients-tbody">
             {% for client in real_clients | default([]) %}
-            <tr>
+            <tr data-adoption-status="{{ client.adoption_status | default('pending_login') }}" data-user-id="{{ client.user_id }}">
               <td>
                 <strong>{{ client.trade_name }}</strong>
                 <div style="font-size: 11px; color: var(--ink-muted);">{{ client.owner_full_name }}</div>
+              </td>
+              <td style="font-size: 12px;">
+                {% if client.adoption_status == 'active_with_data' %}
+                <span class="badge-success">Activa · {{ client.products_count }} prod / {{ client.sales_count }} ventas</span>
+                {% elif client.adoption_status == 'activated_no_data' %}
+                <span class="badge-info">Activada · 0 datos</span>
+                {% else %}
+                <span class="badge-warning">Pendiente de ingreso</span>
+                {% endif %}
+                <div class="wa-sent-tag" style="display: none; margin-top: 4px; font-size: 11px; font-weight: 600; color: #065F46;">
+                  WhatsApp despachado en esta sesión
+                </div>
               </td>
               <td style="font-family: var(--font-mono); font-size: 12px; font-weight: 600;">{{ client.username }}</td>
               <td style="font-size: 12px;">
@@ -532,9 +566,9 @@
               </td>
               <td style="font-family: var(--font-mono); font-size: 12px;">
                 {% if client.must_change_password %}
-                <span class="badge-warning">{{ client.temporary_password }}</span>
-                <button type="button" class="btn btn-secondary btn-reset-password" data-user-id="{{ client.user_id }}">Renovar clave inicial</button>
-                <output class="new-password-output" aria-live="polite"></output>
+                <span class="badge-warning temp-pass-badge">Se genera al enviar</span>
+                <button type="button" class="btn btn-secondary btn-reset-password" data-user-id="{{ client.user_id }}" style="font-size: 11px; padding: 4px 8px; margin-top: 4px;">Renovar clave inicial</button>
+                <output class="new-password-output" aria-live="polite" style="display: block; margin-top: 4px; font-size: 11px; color: #065F46; word-break: break-all;"></output>
                 {% else %}
                 <span class="badge-success">Activada</span>
                 {% endif %}
@@ -548,15 +582,25 @@
                 <span class="badge-info">Opcional / Inactivo</span>
                 {% endif %}
               </td>
-              <td style="text-align: right;">
-                <button type="button" class="btn btn-secondary btn-copy-client-wa" data-whatsapp="{{ client.whatsapp_handoff_text | escape }}" style="font-size: 12px; padding: 5px 10px;">
-                  Copiar WhatsApp
-                </button>
+              <td style="text-align: right; white-space: nowrap;">
+                <div style="display: inline-flex; flex-direction: column; align-items: flex-end; gap: 6px;">
+                  <div style="display: inline-flex; gap: 6px; align-items: center;">
+                    {% if client.has_whatsapp_phone %}
+                    <button type="button" class="btn btn-primary btn-send-client-wa" data-user-id="{{ client.user_id }}" style="font-size: 12px; padding: 5px 12px; background: #15803D; border-color: #15803D;">
+                      Enviar WhatsApp
+                    </button>
+                    {% endif %}
+                    <button type="button" class="btn btn-secondary btn-copy-client-wa" data-user-id="{{ client.user_id }}" data-whatsapp="{{ client.whatsapp_handoff_text | escape }}" style="font-size: 12px; padding: 5px 10px;">
+                      Copiar mensaje
+                    </button>
+                  </div>
+                  <div class="wa-fallback-link" style="font-size: 11px;"></div>
+                </div>
               </td>
             </tr>
             {% else %}
             <tr>
-              <td colspan="7" style="text-align: center; color: var(--ink-muted); padding: 20px;">
+              <td colspan="8" style="text-align: center; color: var(--ink-muted); padding: 20px;">
                 Aún no hay empresas reales sincronizadas. Haz clic en "Sincronizar Empresas de Research Studio".
               </td>
             </tr>
@@ -700,15 +744,134 @@
         });
       }
 
+      const WA_SENT_STORAGE_KEY = 'datapyme_wa_sent_users';
+      function getSentUsersMap() {
+        try {
+          return JSON.parse(sessionStorage.getItem(WA_SENT_STORAGE_KEY) || '{}') || {};
+        } catch (_) {
+          return {};
+        }
+      }
+      function markClientSent(uid) {
+        if (!uid) return;
+        const map = getSentUsersMap();
+        map[uid] = true;
+        try { sessionStorage.setItem(WA_SENT_STORAGE_KEY, JSON.stringify(map)); } catch (_) {}
+        const row = document.querySelector(`#real-clients-tbody tr[data-user-id="${CSS.escape(uid)}"]`);
+        const tag = row?.querySelector('.wa-sent-tag');
+        if (tag) tag.style.display = 'block';
+      }
+      const initialSentMap = getSentUsersMap();
+      Object.keys(initialSentMap).forEach((uid) => markClientSent(uid));
+
+      document.querySelectorAll('.btn-adoption-filter').forEach((filterBtn) => {
+        filterBtn.addEventListener('click', () => {
+          const target = filterBtn.getAttribute('data-filter') || 'all';
+          document.querySelectorAll('.btn-adoption-filter').forEach((b) => {
+            const active = b === filterBtn;
+            b.classList.toggle('btn-primary', active);
+            b.classList.toggle('btn-secondary', !active);
+          });
+          document.querySelectorAll('#real-clients-tbody tr[data-adoption-status]').forEach((row) => {
+            const st = row.getAttribute('data-adoption-status') || '';
+            row.style.display = target === 'all' || st === target ? '' : 'none';
+          });
+        });
+      });
+
+      async function requestClientWhatsappInvite(uid) {
+        const headers = {};
+        if (activeToken) headers['Authorization'] = `Bearer ${activeToken}`;
+        const resp = await fetch(`${rootPath}/api/admin/users/${encodeURIComponent(uid)}/whatsapp-invite`, {
+          method: 'POST',
+          headers,
+          credentials: 'same-origin',
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.detail || 'No se pudo preparar el mensaje de WhatsApp.');
+        }
+        const row = document.querySelector(`#real-clients-tbody tr[data-user-id="${CSS.escape(uid)}"]`);
+        if (row) {
+          const copyBtn = row.querySelector('.btn-copy-client-wa');
+          if (copyBtn && data.whatsapp_handoff_text) {
+            copyBtn.setAttribute('data-whatsapp', data.whatsapp_handoff_text);
+          }
+          const out = row.querySelector('.new-password-output');
+          if (out && data.temporary_password) {
+            out.textContent = `Clave emitida: ${data.temporary_password}`;
+            const badge = row.querySelector('.temp-pass-badge');
+            if (badge) badge.textContent = 'Clave generada en esta sesión';
+          }
+        }
+        return data;
+      }
+
+      document.querySelectorAll('.btn-send-client-wa').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const uid = btn.getAttribute('data-user-id') || '';
+          if (!uid) return;
+          const row = btn.closest('tr');
+          const fallbackBox = row?.querySelector('.wa-fallback-link');
+          if (fallbackBox) fallbackBox.textContent = '';
+          const waWindow = window.open('about:blank', '_blank');
+          btn.disabled = true;
+          const origLabel = btn.textContent;
+          btn.textContent = 'Preparando...';
+          try {
+            const data = await requestClientWhatsappInvite(uid);
+            markClientSent(uid);
+            if (data.whatsapp_url) {
+              if (waWindow && !waWindow.closed) {
+                waWindow.location.href = data.whatsapp_url;
+              } else {
+                try { await navigator.clipboard.writeText(data.whatsapp_handoff_text || ''); } catch (_) {}
+                if (fallbackBox) {
+                  const link = document.createElement('a');
+                  link.href = data.whatsapp_url;
+                  link.target = '_blank';
+                  link.rel = 'noopener noreferrer';
+                  link.textContent = 'Abrir chat de WhatsApp (texto copiado)';
+                  link.style.color = '#15803D';
+                  link.style.fontWeight = '600';
+                  fallbackBox.appendChild(link);
+                }
+              }
+            } else if (waWindow && !waWindow.closed) {
+              waWindow.close();
+            }
+            btn.textContent = 'Enviado';
+            setTimeout(() => { btn.textContent = origLabel; }, 2200);
+          } catch (err) {
+            if (waWindow && !waWindow.closed) waWindow.close();
+            const out = row?.querySelector('.new-password-output');
+            if (out) out.textContent = err?.message || 'Error al generar enlace de WhatsApp.';
+            btn.textContent = origLabel;
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+
       document.querySelectorAll('.btn-copy-client-wa').forEach((btn) => {
         btn.addEventListener('click', async () => {
-          const text = btn.getAttribute('data-whatsapp') || '';
+          const uid = btn.getAttribute('data-user-id') || '';
+          btn.disabled = true;
           try {
+            let text = btn.getAttribute('data-whatsapp') || '';
+            if (uid) {
+              const data = await requestClientWhatsappInvite(uid);
+              text = data.whatsapp_handoff_text || text;
+              markClientSent(uid);
+            }
             await navigator.clipboard.writeText(text);
-            btn.textContent = 'Copiado';
-            setTimeout(() => { btn.textContent = 'Copiar WhatsApp'; }, 1600);
+            btn.textContent = 'Mensaje copiado';
+            setTimeout(() => { btn.textContent = 'Copiar mensaje'; }, 1800);
           } catch (_) {
-            btn.textContent = 'Error copia';
+            btn.textContent = 'Error al copiar';
+            setTimeout(() => { btn.textContent = 'Copiar mensaje'; }, 1800);
+          } finally {
+            btn.disabled = false;
           }
         });
       });
@@ -723,7 +886,16 @@
               method:'POST', headers:{Authorization:`Bearer ${activeToken}`},
             });
             const result = await resp.json();
-            output.textContent = resp.ok ? `Clave nueva (guárdela ahora): ${result.temporary_password}` : (result.detail || 'No se pudo renovar.');
+            if (resp.ok) {
+              output.textContent = `Clave nueva (guárdela ahora): ${result.temporary_password}`;
+              const row = btn.closest('tr');
+              const copyBtn = row?.querySelector('.btn-copy-client-wa');
+              if (copyBtn && result.whatsapp_handoff_text) {
+                copyBtn.setAttribute('data-whatsapp', result.whatsapp_handoff_text);
+              }
+            } else {
+              output.textContent = result.detail || 'No se pudo renovar.';
+            }
           } catch (_) { output.textContent = 'No se pudo confirmar. Recargue antes de volver a intentar.'; }
           finally { btn.disabled = false; }
         });

@@ -301,3 +301,96 @@ def test_sync_research_via_database_url_preserves_existing_passwords_and_adds_ne
         rep = client.get("/api/admin/tenants/credentials-report", headers=sa_headers).json()
         usernames = {c["username"] for c in rep["clients"]}
         assert {"comerciosinteticoqa", "tiendadeportivanorte"}.issubset(usernames)
+
+
+def test_admin_whatsapp_invite_generates_real_password_for_pending_and_preserves_activated(tmp_path):
+    db_file = tmp_path / "whatsapp_invite.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+    application = create_app(db_url, testing=True)
+
+    with TestClient(application) as client:
+        _seed_superadmin(db_url)
+        sa_token = client.post(
+            "/api/auth/login",
+            json={"email": "auditoruts", "password": "SuperAdmin2026!"},
+        ).json()["access_token"]
+        sa_headers = {"Authorization": f"Bearer {sa_token}"}
+
+        engine = create_engine(db_url)
+        SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+        with SessionLocal() as db:
+            synced = sync_research_companies(db, sqlite_path=research_database(tmp_path / "research.db"))
+            uid = synced[0]["user_id"]
+        engine.dispose()
+
+        # 1. Vista HTML /admin/impacto incluye filtros, columna Estado de Uso y botón Enviar WhatsApp
+        html_page = client.get("/admin/impacto", headers=sa_headers)
+        assert html_page.status_code == 200
+        assert "Pendientes de ingreso (1)" in html_page.text
+        assert "Activadas sin datos (0)" in html_page.text
+        assert "Activas con datos (0)" in html_page.text
+        assert "Enviar WhatsApp" in html_page.text
+        assert "Copiar mensaje" in html_page.text
+        assert "Estado de Uso" in html_page.text
+
+        # 2. Invitación inicial genera contraseña real completa + enlace wa.me/57...
+        inv = client.post(f"/api/admin/users/{uid}/whatsapp-invite", headers=sa_headers)
+        assert inv.status_code == 200, inv.text
+        body = inv.json()
+        assert body["mode"] == "initial_invite"
+        temp_pw = body["temporary_password"]
+        assert len(temp_pw) >= 20
+        assert temp_pw in body["whatsapp_handoff_text"]
+        assert "Unidades Tecnológicas de Santander" in body["whatsapp_handoff_text"]
+        assert body["whatsapp_url"].startswith("https://wa.me/573000000001?text=")
+        assert body["has_phone"] is True
+
+        # Reporte CSV/JSON sigue sin exponer la clave generada en texto plano
+        rep = client.get("/api/admin/tenants/credentials-report", headers=sa_headers)
+        assert temp_pw not in rep.text
+
+        # 3. Login real funciona con la contraseña emitida y permite activar cuenta
+        login_res = client.post(
+            "/login",
+            data={"email": "3000000001", "password": temp_pw},
+            follow_redirects=False,
+        )
+        assert login_res.status_code == 303
+        assert login_res.headers["location"].endswith("/auth/activar-cuenta")
+        act_res = client.post(
+            "/auth/activar-cuenta",
+            data={
+                "password": "ClavePropiaPyme2026!",
+                "confirm_password": "ClavePropiaPyme2026!",
+                "accept_data_policy": "true",
+                "accept_aggregate_stats": "true",
+            },
+            follow_redirects=False,
+        )
+        assert act_res.status_code == 303
+
+        engine = create_engine(db_url)
+        with SessionLocal() as db:
+            activated_hash = db.query(User).filter_by(id=uid).one().password_hash
+        engine.dispose()
+
+        # 4. Para cuenta ya activada, whatsapp-invite envía seguimiento y NO altera la clave privada
+        followup = client.post(f"/api/admin/users/{uid}/whatsapp-invite", headers=sa_headers)
+        assert followup.status_code == 200, followup.text
+        fbody = followup.json()
+        assert fbody["mode"] == "followup"
+        assert fbody["temporary_password"] is None
+        assert "activado la cuenta" in fbody["whatsapp_handoff_text"]
+        assert fbody["whatsapp_url"].startswith("https://wa.me/573000000001?text=")
+
+        engine = create_engine(db_url)
+        with SessionLocal() as db:
+            assert db.query(User).filter_by(id=uid).one().password_hash == activated_hash
+        engine.dispose()
+        assert (
+            client.post(
+                "/api/auth/login",
+                json={"email": "comerciosinteticoqa", "password": "ClavePropiaPyme2026!"},
+            ).status_code
+            == 200
+        )
