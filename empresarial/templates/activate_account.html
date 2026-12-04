@@ -214,6 +214,31 @@
           <div id="pwd-match-hint" style="font-size: 12px; color: var(--ink-muted); margin-top: 5px; min-height: 16px;"></div>
         </div>
 
+        <div class="form-group" style="margin-top: 14px; padding: 14px; border-radius: var(--radius-control); background: var(--surface-subtle); border: var(--border-subtle);">
+          <label for="activate-tax-mode" style="font-weight: 600;">Configuración inicial de IVA de tu negocio *</label>
+          <p style="font-size: 12px; color: var(--ink-muted); margin: 2px 0 8px;">
+            Define cómo manejas el IVA al vender (puedes ajustarlo luego en Mis Datos).
+          </p>
+          {% set ct = company_tax | default({'status': 'pending', 'vat_scope': 'none', 'default_vat_rate': '19.00'}) %}
+          {% set init_mode = 'responsible_all' if (ct.status == 'responsible' and ct.vat_scope == 'all_products') else ('responsible_partial' if ct.status == 'responsible' else 'not_responsible') %}
+          {% set init_rate = '5' if (ct.default_vat_rate | float | round | int) == 5 else '19' %}
+          <select id="activate-tax-mode" class="form-input" required>
+            <option value="not_responsible" {% if init_mode == 'not_responsible' %}selected{% endif %}>No manejo IVA (mis precios son finales sin IVA)</option>
+            <option value="responsible_all" {% if init_mode == 'responsible_all' %}selected{% endif %}>Sí manejo IVA - General en todos mis productos</option>
+            <option value="responsible_partial" {% if init_mode == 'responsible_partial' %}selected{% endif %}>Sí manejo IVA - Solo en algunos productos (mixto)</option>
+          </select>
+          <div id="activate-vat-rate-wrap" style="display: {% if init_mode != 'not_responsible' %}block{% else %}none{% endif %}; margin-top: 10px;">
+            <label for="activate-default-vat" style="font-size: 12.5px;">Tarifa de IVA predominante *</label>
+            <select id="activate-default-vat" class="form-input">
+              <option value="19" {% if init_rate == '19' %}selected{% endif %}>19% - Tarifa general</option>
+              <option value="5" {% if init_rate == '5' %}selected{% endif %}>5% - Tarifa reducida</option>
+            </select>
+          </div>
+          <input type="hidden" id="activate-tax-status" name="tax_status" value="{{ 'responsible' if init_mode != 'not_responsible' else 'not_responsible' }}">
+          <input type="hidden" id="activate-vat-scope" name="vat_scope" value="{{ 'all_products' if init_mode == 'responsible_all' else ('per_product' if init_mode == 'responsible_partial' else 'none') }}">
+          <input type="hidden" id="activate-default-vat-hidden" name="default_vat_rate" value="{{ init_rate if init_mode != 'not_responsible' else '0' }}">
+        </div>
+
         <label class="consent-check" for="accept_data_policy">
           <input id="accept_data_policy" name="accept_data_policy" type="checkbox" value="true" required>
           <span><strong>Obligatorio:</strong> Acepto la Política de Tratamiento de Datos Personales (Ley 1581 de 2012) y los Términos de Uso de Datapyme Empresarial.</span>
@@ -338,6 +363,29 @@
       if (confirmInput) confirmInput.addEventListener('input', evaluateActivationForm);
       if (policyCheck) policyCheck.addEventListener('change', evaluateActivationForm);
       if (statsCheck) statsCheck.addEventListener('change', evaluateActivationForm);
+
+      const actTaxMode = document.getElementById('activate-tax-mode');
+      const actVatWrap = document.getElementById('activate-vat-rate-wrap');
+      const actVatRate = document.getElementById('activate-default-vat');
+      const actTaxStatusHid = document.getElementById('activate-tax-status');
+      const actVatScopeHid = document.getElementById('activate-vat-scope');
+      const actVatRateHid = document.getElementById('activate-default-vat-hidden');
+      function syncActivationTaxFields() {
+        const mode = actTaxMode ? actTaxMode.value : 'not_responsible';
+        const isResp = mode === 'responsible_all' || mode === 'responsible_partial';
+        if (actVatWrap) actVatWrap.style.display = isResp ? 'block' : 'none';
+        if (actTaxStatusHid) actTaxStatusHid.value = isResp ? 'responsible' : 'not_responsible';
+        if (actVatScopeHid) {
+          actVatScopeHid.value = mode === 'responsible_all' ? 'all_products' : (mode === 'responsible_partial' ? 'per_product' : 'none');
+        }
+        if (actVatRateHid) {
+          actVatRateHid.value = isResp && actVatRate ? actVatRate.value : '0';
+        }
+      }
+      if (actTaxMode) actTaxMode.addEventListener('change', syncActivationTaxFields);
+      if (actVatRate) actVatRate.addEventListener('change', syncActivationTaxFields);
+      syncActivationTaxFields();
+
       evaluateActivationForm();
 
       const setupBtn = document.getElementById('btn-setup-mfa-activate');

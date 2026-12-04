@@ -355,3 +355,51 @@ def test_public_survey_m14_optional_and_client_unlock(client, admin_client):
     with client.app.state.Session() as db:
         saved2 = db.query(Response).filter_by(company_id=2, category='mercado').one()
         assert saved2.data['M14'] == 'Excel lento'
+
+
+def test_public_register_captures_vat_regime_and_analytics_computes_stats(client, admin_client):
+    from research.analytics import build_analysis
+    from research.models import Company
+
+    client.cookies.clear()
+    res1 = client.post('/registro-empresa', data={
+        'name': 'Comercio Con IVA QA',
+        'barrio': 'Cabecera',
+        'city': 'Bucaramanga',
+        'activity': 'Comercio minorista',
+        'size': 'Pequeña',
+        'has_records': 'Sí, ambos',
+        'vat_regime': 'general_todos',
+        'vat_rate': '19',
+        'respondent_role': 'Propietario o socio',
+        'contact_name': 'Laura QA',
+        'contact_detail': '3001112233',
+        'consent': 'yes',
+    })
+    assert res1.status_code == 200
+    res2 = client.post('/registro-empresa', data={
+        'name': 'Comercio Sin IVA QA',
+        'barrio': 'Provenza',
+        'city': 'Bucaramanga',
+        'activity': 'Comercio minorista',
+        'size': 'Pequeña',
+        'has_records': 'Sí, ambos',
+        'vat_regime': 'no_aplica',
+        'vat_rate': '0',
+        'respondent_role': 'Propietario o socio',
+        'contact_name': 'Carlos QA',
+        'contact_detail': '3004445566',
+        'consent': 'yes',
+    })
+    assert res2.status_code == 200
+    with client.app.state.Session() as db:
+        comps = db.query(Company).order_by(Company.id).all()
+        assert (comps[0].vat_regime, comps[0].vat_rate) == ('general_todos', '19')
+        assert (comps[1].vat_regime, comps[1].vat_rate) == ('no_aplica', '0')
+        analysis = build_analysis(db, comps, [])
+        assert analysis['vat_summary']['total'] == 2
+        assert analysis['vat_summary']['responsible'] == 1
+        assert analysis['vat_summary']['responsible_percent'] == 50.0
+        assert analysis['vat_summary']['not_responsible'] == 1
+        assert analysis['distributions']['company_vat_regime']['n'] == 2
+        assert analysis['distributions']['company_vat_rate']['n'] == 1

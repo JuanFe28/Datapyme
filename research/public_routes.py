@@ -75,7 +75,15 @@ PUBLIC_REG_CHOICES = {
         'Responsable de ventas',
         'Responsable de inventarios',
         'Otro'
-    ]
+    ],
+    'vat_regime_options': [
+        {'value': 'no_aplica', 'label': 'No maneja IVA (precio final sin IVA)'},
+        {'value': 'general_todos', 'label': 'Sí, maneja IVA general en todos sus productos'},
+        {'value': 'algunos_productos', 'label': 'Sí, maneja IVA solo en algunos productos'},
+        {'value': 'por_confirmar', 'label': 'No sabe / por confirmar'}
+    ],
+    'vat_regime': ['no_aplica', 'general_todos', 'algunos_productos', 'por_confirmar'],
+    'vat_rate': ['', '0', '5', '19']
 }
 
 def check_survey_rate_limit(request: Request, max_requests: int = 20, window_seconds: int = 60):
@@ -137,7 +145,9 @@ def public_company_register_get(request: Request):
             'activity': 'Comercio mayorista',
             'size': 'Pequeña',
             'has_records': 'Sí, ambos',
-            'respondent_role': 'Propietario o socio'
+            'respondent_role': 'Propietario o socio',
+            'vat_regime': 'por_confirmar',
+            'vat_rate': '19'
         },
         errors={},
         user=None
@@ -162,6 +172,14 @@ async def public_company_register_post(request: Request):
     size = 'Pequeña' if raw_size == 'Microempresa' else raw_size
     has_records = str(form.get('has_records', 'Sí, ambos')).strip()
     respondent_role = str(form.get('respondent_role', 'Propietario o socio')).strip()
+    vat_regime = str(form.get('vat_regime', 'por_confirmar')).strip() or 'por_confirmar'
+    raw_vat_rate = str(form.get('vat_rate', '')).strip()
+    if vat_regime == 'no_aplica':
+        vat_rate = '0'
+    elif vat_regime in ('general_todos', 'algunos_productos'):
+        vat_rate = raw_vat_rate if raw_vat_rate in ('5', '19') else ('19' if not raw_vat_rate else raw_vat_rate)
+    else:
+        vat_rate = ''
     contact_name = str(form.get('contact_name', '')).strip()
     contact_detail = str(form.get('contact_detail', '')).strip()
     notes = str(form.get('notes', '')).strip()
@@ -188,6 +206,10 @@ async def public_company_register_post(request: Request):
         errors['has_records'] = 'Seleccione una opción válida para registros de ventas e inventarios.'
     if respondent_role not in PUBLIC_REG_CHOICES['respondent_role']:
         errors['respondent_role'] = 'Seleccione un cargo válido.'
+    if vat_regime not in PUBLIC_REG_CHOICES['vat_regime']:
+        errors['vat_regime'] = 'Seleccione si el negocio maneja IVA.'
+    if vat_regime in ('general_todos', 'algunos_productos') and vat_rate not in ('5', '19'):
+        errors['vat_rate'] = 'Seleccione la tarifa predominante de IVA (19% o 5%).'
         
     if not contact_detail:
         errors['contact_detail'] = 'Indique un teléfono, WhatsApp o correo de contacto.'
@@ -210,6 +232,8 @@ async def public_company_register_post(request: Request):
         'size': size,
         'has_records': has_records,
         'respondent_role': respondent_role,
+        'vat_regime': vat_regime,
+        'vat_rate': vat_rate,
         'contact_name': contact_name,
         'contact_detail': contact_detail,
         'notes': notes,
@@ -285,6 +309,8 @@ async def public_company_register_post(request: Request):
             has_records=has_records,
             respondent_role=respondent_role,
             willing='Sí',
+            vat_regime=vat_regime,
+            vat_rate=vat_rate,
             notes=notes,
             owner='Autoregistro web'
         )

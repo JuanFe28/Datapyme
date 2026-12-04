@@ -17,6 +17,8 @@ class DiagnosisPayload(BaseModel):
 
 class RegisterRequest(BaseModel):
     tax_status: Literal["responsible", "not_responsible", "pending"] = "pending"
+    vat_scope: Literal["none", "all_products", "per_product"] | None = None
+    default_vat_rate: str | float | int | None = None
     legal_name: str
     subsector: str
     size: str = "pequena"

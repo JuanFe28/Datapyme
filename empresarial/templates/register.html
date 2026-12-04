@@ -124,12 +124,24 @@
               <input id="reg-full-name" type="text" required minlength="2" placeholder="Ej.: Martha Lucía Gómez">
             </div>
             <div class="form-group">
-              <label for="reg-tax-status">Condición frente al IVA *</label>
-              <select id="reg-tax-status" required>
-                <option value="not_responsible">No responsable de IVA</option>
-                <option value="responsible">Responsable de IVA</option>
-                <option value="pending">Pendiente de confirmar</option>
+              <label for="reg-tax-mode">¿Tu negocio cobra IVA en sus ventas? *</label>
+              <select id="reg-tax-mode" required>
+                <option value="not_responsible">No manejo IVA (precio final sin IVA)</option>
+                <option value="responsible_all">Sí, IVA general en todos mis productos</option>
+                <option value="responsible_partial">Sí, solo en algunos productos (mixto)</option>
+                <option value="pending">Por confirmar luego</option>
               </select>
+            </div>
+          </div>
+
+          <div id="reg-vat-rate-group" class="form-group" style="display: none;">
+            <label for="reg-default-vat-rate">Tarifa de IVA predominante en tus ventas *</label>
+            <select id="reg-default-vat-rate">
+              <option value="19" selected>19% - Tarifa general de IVA</option>
+              <option value="5">5% - Tarifa reducida</option>
+            </select>
+            <div style="font-size: 11.5px; color: var(--ink-muted); margin-top: 4px;">
+              Si eliges IVA general en todos tus productos, aplicaremos automáticamente esta tarifa al crear productos y registrar ventas.
             </div>
           </div>
 
@@ -253,6 +265,20 @@
         pill1.classList.add('active');
       });
 
+      const taxModeSel = document.getElementById('reg-tax-mode');
+      const vatRateGroup = document.getElementById('reg-vat-rate-group');
+      const vatRateSel = document.getElementById('reg-default-vat-rate');
+      function syncRegVatVisibility() {
+        const mode = taxModeSel ? taxModeSel.value : 'not_responsible';
+        if (vatRateGroup) {
+          vatRateGroup.style.display = (mode === 'responsible_all' || mode === 'responsible_partial') ? 'block' : 'none';
+        }
+      }
+      if (taxModeSel) {
+        taxModeSel.addEventListener('change', syncRegVatVisibility);
+        syncRegVatVisibility();
+      }
+
       document.getElementById('form-self-register').addEventListener('submit', async function (e) {
         e.preventDefault();
         hideErr();
@@ -261,11 +287,28 @@
 
         const email = document.getElementById('reg-email').value.trim();
         const password = document.getElementById('reg-password').value;
+        const taxMode = taxModeSel ? taxModeSel.value : 'not_responsible';
+        let taxStatus = 'pending';
+        let vatScope = 'none';
+        let defaultVatRate = '0';
+        if (taxMode === 'not_responsible') {
+          taxStatus = 'not_responsible';
+        } else if (taxMode === 'responsible_all') {
+          taxStatus = 'responsible';
+          vatScope = 'all_products';
+          defaultVatRate = vatRateSel ? vatRateSel.value : '19';
+        } else if (taxMode === 'responsible_partial') {
+          taxStatus = 'responsible';
+          vatScope = 'per_product';
+          defaultVatRate = vatRateSel ? vatRateSel.value : '19';
+        }
         const payload = {
           legal_name: document.getElementById('reg-legal-name').value.trim(),
           subsector: document.getElementById('reg-subsector').value,
           size: document.getElementById('reg-size').value,
-          tax_status: document.getElementById('reg-tax-status').value,
+          tax_status: taxStatus,
+          vat_scope: vatScope,
+          default_vat_rate: defaultVatRate,
           full_name: document.getElementById('reg-full-name').value.trim(),
           email: email,
           phone: (document.getElementById('reg-phone').value || '').trim() || null,

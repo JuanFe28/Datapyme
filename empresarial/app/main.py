@@ -156,6 +156,31 @@ def create_app(database_url: str | None = None, testing: bool = False) -> FastAP
                     }
                     if sess_cols and "last_activity_at" not in sess_cols:
                         conn.execute(text("ALTER TABLE sessions ADD COLUMN last_activity_at TIMESTAMP"))
+                    tax_cols = {
+                        r[1]
+                        for r in conn.execute(text("PRAGMA table_info(company_tax_changes)")).fetchall()
+                    }
+                    if tax_cols:
+                        if "vat_scope" not in tax_cols:
+                            conn.execute(
+                                text(
+                                    "ALTER TABLE company_tax_changes ADD COLUMN vat_scope VARCHAR(24) NOT NULL DEFAULT ''"
+                                )
+                            )
+                        if "default_vat_rate" not in tax_cols:
+                            conn.execute(
+                                text(
+                                    "ALTER TABLE company_tax_changes ADD COLUMN default_vat_rate NUMERIC(5,2) NOT NULL DEFAULT 0.00"
+                                )
+                            )
+                    snap_cols = {
+                        r[1]
+                        for r in conn.execute(text("PRAGMA table_info(sale_tax_snapshots)")).fetchall()
+                    }
+                    if snap_cols and "vat_scope" not in snap_cols:
+                        conn.execute(
+                            text("ALTER TABLE sale_tax_snapshots ADD COLUMN vat_scope VARCHAR(24)")
+                        )
                     conn.commit()
                 elif engine.dialect.name == "postgresql":
                     stmts = [
@@ -175,6 +200,9 @@ def create_app(database_url: str | None = None, testing: bool = False) -> FastAP
                         "ALTER TABLE inventory_movements ADD COLUMN IF NOT EXISTS is_training_data BOOLEAN NOT NULL DEFAULT FALSE",
                         "ALTER TABLE sales ADD COLUMN IF NOT EXISTS is_training_data BOOLEAN NOT NULL DEFAULT FALSE",
                         "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ",
+                        "ALTER TABLE company_tax_changes ADD COLUMN IF NOT EXISTS vat_scope VARCHAR(24) NOT NULL DEFAULT ''",
+                        "ALTER TABLE company_tax_changes ADD COLUMN IF NOT EXISTS default_vat_rate NUMERIC(5,2) NOT NULL DEFAULT 0.00",
+                        "ALTER TABLE sale_tax_snapshots ADD COLUMN IF NOT EXISTS vat_scope VARCHAR(24)",
                     ]
                     for s in stmts:
                         conn.execute(text(s))

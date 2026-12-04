@@ -7,10 +7,20 @@
   <button type="button" class="btn btn-secondary" onclick="window.startSpotlightTour()">Revisar práctica y limpieza</button>
 </div>
 {% endif %}
-<div style="padding:12px;margin-bottom:16px;background:var(--surface-card);border-radius:12px;">
-  <strong>IVA de empresa:</strong>
-  {{ {'responsible':'Responsable de IVA', 'not_responsible':'No responsable de IVA', 'pending':'Pendiente de confirmar'}[company_tax.status] }}
-  <a href="#section-my_data" class="sidebar-nav-link" data-section="section-my_data">Editar condición de IVA</a>
+<div style="padding:12px;margin-bottom:16px;background:var(--surface-card);border-radius:12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+  <div>
+    <strong>IVA de empresa:</strong>
+    {% if company_tax.status == 'responsible' and company_tax.vat_scope == 'all_products' %}
+      Responsable de IVA (General {{ company_tax.default_vat_rate | float | round | int }}% en todos los productos)
+    {% elif company_tax.status == 'responsible' %}
+      Responsable de IVA (Por producto / mixto)
+    {% elif company_tax.status == 'not_responsible' %}
+      No responsable de IVA (Precios finales sin IVA)
+    {% else %}
+      Pendiente de confirmar
+    {% endif %}
+  </div>
+  <a href="#section-my_data" class="sidebar-nav-link" data-section="section-my_data" style="font-weight:600;">Configurar o cambiar IVA</a>
 </div>
 <!-- Metadatos de Personalización según Encuesta (Compatibilidad de pruebas) -->
 <div style="display: none;" 
@@ -1292,14 +1302,15 @@
 
         <!-- Resumen de Liquidación -->
         <div style="background: var(--surface-subtle); border-radius: var(--radius-control); padding: 16px; margin-top: 14px; border: 1px solid rgba(15, 23, 42, 0.06);">
-          <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-secondary); margin-bottom: 6px;">
-            <span>Subtotal Bruto:</span>
+          <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-secondary); margin-bottom: 4px;">
+            <span>Subtotal Base (sin IVA):</span>
             <span id="sale-subtotal-display" class="price-cell">$ 0 COP</span>
           </div>
-          <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-secondary); margin-bottom: 8px;">
-            <span>IVA según tarifa de cada artículo:</span>
+          <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-secondary); margin-bottom: 4px;">
+            <span>IVA de la venta:</span>
             <span id="sale-vat-display" class="price-cell">$ 0 COP</span>
           </div>
+          <div id="sale-vat-mode-note" style="font-size: 11px; color: var(--ink-muted); margin-bottom: 8px; text-align: right;"></div>
           <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; color: var(--ink-primary); border-top: 1px solid rgba(15, 23, 42, 0.08); padding-top: 8px;">
             <span>Total a Cobrar:</span>
             <strong id="sale-total-display" class="price-cell" style="font-size: 18px; color: var(--accent-primary);">$ 0 COP</strong>
@@ -1386,7 +1397,7 @@
             <input type="number" id="prod-cost" class="form-input" min="0" step="0.01" required placeholder="0">
           </div>
           <div class="form-group">
-            <label class="form-label" for="prod-price">Precio de venta al público (COP) *</label>
+            <label class="form-label" id="prod-price-label" for="prod-price">Precio de venta al público (COP) *</label>
             <input type="number" id="prod-price" class="form-input" min="0" step="0.01" required placeholder="0">
           </div>
           <div class="form-group" style="grid-column: 1 / -1;">
@@ -1396,6 +1407,13 @@
               <option value="5">IVA 5%</option>
               <option value="19">IVA 19%</option>
             </select>
+            <div id="prod-vat-company-notice" style="font-size: 11.5px; color: var(--ink-secondary); margin-top: 6px;"></div>
+            <div id="prod-price-preview" style="display: none; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-control); background: #EFF6FF; border: 1px solid #BFDBFE; font-size: 12px; color: #1E3A8A;">
+              <div id="prod-price-preview-text" style="font-weight: 600;"></div>
+              <button type="button" id="btn-prod-extract-vat" class="btn btn-secondary" style="margin-top: 6px; font-size: 11px; padding: 4px 10px; min-height: 28px;">
+                Mi precio ya incluye IVA (desglosar base)
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1704,7 +1722,7 @@
             <input type="number" id="edit-prod-cost" class="form-input" min="0" step="0.01" required>
           </div>
           <div class="form-group">
-            <label class="form-label" for="edit-prod-price">Precio de venta al público (COP) *</label>
+            <label class="form-label" id="edit-prod-price-label" for="edit-prod-price">Precio de venta al público (COP) *</label>
             <input type="number" id="edit-prod-price" class="form-input" min="0" step="0.01" required>
           </div>
           <div class="form-group" style="grid-column: 1 / -1;">
@@ -1714,6 +1732,13 @@
               <option value="5">IVA 5%</option>
               <option value="19">IVA 19%</option>
             </select>
+            <div id="edit-prod-vat-company-notice" style="font-size: 11.5px; color: var(--ink-secondary); margin-top: 6px;"></div>
+            <div id="edit-prod-price-preview" style="display: none; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-control); background: #EFF6FF; border: 1px solid #BFDBFE; font-size: 12px; color: #1E3A8A;">
+              <div id="edit-prod-price-preview-text" style="font-weight: 600;"></div>
+              <button type="button" id="btn-edit-prod-extract-vat" class="btn btn-secondary" style="margin-top: 6px; font-size: 11px; padding: 4px 10px; min-height: 28px;">
+                Mi precio ya incluye IVA (desglosar base)
+              </button>
+            </div>
           </div>
         </div>
 

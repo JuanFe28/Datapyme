@@ -43,3 +43,27 @@ test('receipt profit subtracts discount and excludes collected VAT', async () =>
   assert.equal(elements.get('sale-detail-profit').textContent.replace(/\D/g,''),'22000');
   assert.equal(elements.get('sale-detail-margin-pct').textContent,'22.0 %');
 });
+
+test('all_products mode applies default_vat_rate and extractVatFromGrossPrice computes base', () => {
+  const elements = new Map([
+    ['sale-subtotal-display', {textContent:''}],
+    ['sale-vat-display', {textContent:''}],
+    ['sale-total-display', {textContent:''}],
+    ['prod-price', {value:'17900'}],
+    ['prod-vat-rate', {value:'19'}],
+  ]);
+  const context = vm.createContext({Intl, console, structuredClone,
+    window:{location:{pathname:'/dashboard'}},
+    document:{addEventListener(){}, getElementById:id=>elements.get(id), querySelectorAll:()=>[]},
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../static/js/app.js'),'utf8'), context);
+  vm.runInContext(`dashboardData={company_tax:{status:'responsible',vat_scope:'all_products',default_vat_rate:'19.00',revision:1},
+    products:[{id:'w',sale_price:'17900',vat_rate:'0',stock_qty:10}]};
+    cartLines=[{product_id:'w',quantity:1}]; calculateCartTotals();`, context);
+  assert.equal(elements.get('sale-subtotal-display').textContent.replace(/\D/g,''),'17900');
+  assert.equal(elements.get('sale-vat-display').textContent.replace(/\D/g,''),'3401');
+  assert.equal(elements.get('sale-total-display').textContent.replace(/\D/g,''),'21301');
+
+  vm.runInContext(`extractVatFromGrossPrice('prod');`, context);
+  assert.equal(elements.get('prod-price').value, '15042.02');
+});

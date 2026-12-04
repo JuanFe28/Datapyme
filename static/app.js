@@ -15,6 +15,18 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('table[data-searchable] tbody tr').forEach(row=>row.hidden=!row.textContent.toLocaleLowerCase('es').includes(term));
   }));
 
+  const vatRegimeSel=document.getElementById('regVatRegime'), vatRateWrap=document.getElementById('regVatRateWrap');
+  if(vatRegimeSel && vatRateWrap){
+    const syncRegVat=()=>{
+      const show=['general_todos','algunos_productos'].includes(vatRegimeSel.value);
+      vatRateWrap.hidden=!show;
+      const rateSel=document.getElementById('regVatRate');
+      if(rateSel) rateSel.disabled=!show;
+    };
+    vatRegimeSel.addEventListener('change',syncRegVat);
+    syncRegVat();
+  }
+
   const survey=document.getElementById('surveyForm');
   if(survey){
     // Evitar bloqueos silenciosos del navegador por controles invisibles/opacos

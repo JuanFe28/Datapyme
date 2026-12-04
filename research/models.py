@@ -49,6 +49,8 @@ class Company(Base):
     has_records=Column(String(40),default='')
     respondent_role=Column(String(90),default='')
     willing=Column(String(30),default='')
+    vat_regime=Column(String(30),nullable=False,default='por_confirmar',server_default='por_confirmar')
+    vat_rate=Column(String(10),nullable=False,default='',server_default='')
     notes=Column(Text,default='')
     owner=Column(String(60),nullable=False)
     created_at=Column(DateTime(timezone=True),default=utcnow)

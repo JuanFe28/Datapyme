@@ -85,7 +85,7 @@ def create_app(database_url=None,testing=False):
             with engine.connect() as connection:
                 connection.execute(text('SELECT 1'))
                 revision=connection.execute(text('SELECT version_num FROM alembic_version')).scalar()
-            if revision!='20261022_01': raise ValueError('schema')
+            if revision!='20261203_02': raise ValueError('schema')
             return {'status':'ok','database':'ok','schema':revision}
         except Exception:
             return JSONResponse({'status':'unavailable','database':'unavailable'},503)

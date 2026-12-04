@@ -284,6 +284,61 @@
       </div>
     </section>
 
+    <!-- 2B. Distribución Tributaria (IVA) de Empresas Reales -->
+    {% set td = telemetry.tax_distribution | default({'total_real_tenants': 0, 'responsible_count': 0, 'responsible_pct': 0, 'responsible_all_count': 0, 'responsible_per_product_count': 0, 'not_responsible_count': 0, 'not_responsible_pct': 0, 'pending_count': 0, 'pending_pct': 0, 'rate_counts': {'19': 0, '5': 0, '0': 0}, 'products_taxed_count': 0, 'products_exempt_count': 0}) %}
+    <section class="section-card">
+      <h2 class="section-title">Distribución Tributaria (IVA) de Empresas Reales</h2>
+      <p class="section-subtitle">
+        Clasificación estadística de comercios que cobran IVA general, IVA mixto (por producto), que no manejan IVA o están pendientes de confirmar.
+      </p>
+
+      <div class="focus-distribution-grid">
+        <div class="focus-item">
+          <div>
+            <div style="font-weight: 600; color: var(--ink-primary);">Responsables de IVA</div>
+            <div id="tax-dist-resp-detail" style="font-size: 11px; color: var(--ink-muted);">
+              {{ td.responsible_all_count }} IVA general · {{ td.responsible_per_product_count }} por producto
+            </div>
+          </div>
+          <span id="tax-dist-resp-badge" class="badge-success" style="font-size: 13px; font-weight: 700;">
+            {{ td.responsible_count }} ({{ td.responsible_pct }}%)
+          </span>
+        </div>
+
+        <div class="focus-item">
+          <div>
+            <div style="font-weight: 600; color: var(--ink-primary);">No Responsables de IVA</div>
+            <div style="font-size: 11px; color: var(--ink-muted);">Precios finales sin IVA</div>
+          </div>
+          <span id="tax-dist-notresp-badge" class="badge-info" style="font-size: 13px; font-weight: 700;">
+            {{ td.not_responsible_count }} ({{ td.not_responsible_pct }}%)
+          </span>
+        </div>
+
+        <div class="focus-item">
+          <div>
+            <div style="font-weight: 600; color: var(--ink-primary);">Pendientes de Confirmar</div>
+            <div style="font-size: 11px; color: var(--ink-muted);">Se define al activar cuenta</div>
+          </div>
+          <span id="tax-dist-pending-badge" class="badge-warning" style="font-size: 13px; font-weight: 700;">
+            {{ td.pending_count }} ({{ td.pending_pct }}%)
+          </span>
+        </div>
+
+        <div class="focus-item">
+          <div>
+            <div style="font-weight: 600; color: var(--ink-primary);">Catálogo Real Gravado vs. Exento</div>
+            <div id="tax-dist-rates-detail" style="font-size: 11px; color: var(--ink-muted);">
+              Empresas por tarifa: 19% ({{ td.rate_counts['19'] | default(0) }}) · 5% ({{ td.rate_counts['5'] | default(0) }})
+            </div>
+          </div>
+          <span id="tax-dist-products-badge" class="badge-neutral" style="font-size: 12px; font-weight: 700;">
+            {{ td.products_taxed_count }} grav. / {{ td.products_exempt_count }} ex.
+          </span>
+        </div>
+      </div>
+    </section>
+
     <!-- 3. Resumen por Tipo de Comercio (Subsector) -->
     <section class="section-card">
       <h2 class="section-title">Resumen de Resultados por Tipo de Comercio (Subsector)</h2>
@@ -555,6 +610,9 @@
                 {% else %}
                 <span class="badge-warning">Pendiente de ingreso</span>
                 {% endif %}
+                <div style="margin-top: 4px;">
+                  <span class="badge-neutral" style="font-size: 10.5px;">{{ client.tax_label | default('IVA pendiente') }}</span>
+                </div>
                 <div class="wa-sent-tag" style="display: none; margin-top: 4px; font-size: 11px; font-weight: 600; color: #065F46;">
                   WhatsApp despachado en esta sesión
                 </div>
@@ -1003,6 +1061,15 @@
           setText('focus-count-inventory', fc.inventory ?? 0);
           setText('focus-count-predictive', fc.predictive ?? 0);
           setText('focus-count-balanced', fc.balanced ?? 0);
+
+          const td = t.tax_distribution || {};
+          setText('tax-dist-resp-badge', `${td.responsible_count ?? 0} (${td.responsible_pct ?? 0}%)`);
+          setText('tax-dist-resp-detail', `${td.responsible_all_count ?? 0} IVA general · ${td.responsible_per_product_count ?? 0} por producto`);
+          setText('tax-dist-notresp-badge', `${td.not_responsible_count ?? 0} (${td.not_responsible_pct ?? 0}%)`);
+          setText('tax-dist-pending-badge', `${td.pending_count ?? 0} (${td.pending_pct ?? 0}%)`);
+          const rc = td.rate_counts || {};
+          setText('tax-dist-rates-detail', `Empresas por tarifa: 19% (${rc['19'] ?? 0}) · 5% (${rc['5'] ?? 0})`);
+          setText('tax-dist-products-badge', `${td.products_taxed_count ?? 0} grav. / ${td.products_exempt_count ?? 0} ex.`);
 
           const tbody = document.getElementById('impact-subsectors-tbody');
           if (tbody) {

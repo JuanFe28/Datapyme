@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from sqlalchemy.orm import Session
 
+from app.core.company_tax import normalize_tax_settings, tax_profile
 from app.core.dependencies import (
     SESSION_COOKIE,
     SESSION_HOURS,
@@ -420,11 +421,16 @@ def register_tenant(payload: RegisterRequest, request: Request, db: Session = De
     db.flush()
 
     if payload.tax_status != "pending":
+        tax_st, tax_scope, tax_rate = normalize_tax_settings(
+            payload.tax_status, payload.vat_scope, payload.default_vat_rate
+        )
         db.add(
             CompanyTaxChange(
                 tenant_id=tenant.id,
                 revision=1,
-                status=payload.tax_status,
+                status=tax_st,
+                vat_scope=tax_scope,
+                default_vat_rate=tax_rate,
                 reason="Condición declarada al registrar empresa",
                 changed_by=user.id,
             )
@@ -512,6 +518,9 @@ def _activation_context(db: Session, request: Request, user: User, error: str | 
         "active_token": request.cookies.get(SESSION_COOKIE, ""),
         "user": user,
         "company_name": company_name,
+        "company_tax": tax_profile(db, user.tenant_id)
+        if user.tenant_id
+        else {"status": "pending", "vat_scope": "none", "default_vat_rate": "0.00"},
         "focus_label": FOCUS_LABELS.get(focus, focus),
         "density_label": DENSITY_LABELS.get(density, density),
     }
@@ -539,6 +548,9 @@ def activate_account_submit(
     confirm_password: str = Form(...),
     accept_data_policy: bool = Form(False),
     accept_aggregate_stats: bool = Form(False),
+    tax_status: str = Form("pending"),
+    vat_scope: str = Form(""),
+    default_vat_rate: str = Form("0"),
     db: Session = Depends(get_db),
 ):
     root_path = request.scope.get("root_path", "").rstrip("/")
@@ -604,6 +616,30 @@ def activate_account_submit(
     user.must_change_password = False
     user.password_changed_at = utcnow()
     tenant.research_stats_opt_in = bool(accept_aggregate_stats)
+
+    if tax_status in ("responsible", "not_responsible"):
+        norm_st, norm_scope, norm_rate = normalize_tax_settings(
+            tax_status,
+            vat_scope or None,
+            default_vat_rate or None,
+        )
+        current_tax = tax_profile(db, tenant.id)
+        if (
+            current_tax["status"] != norm_st
+            or current_tax["vat_scope"] != norm_scope
+            or Decimal(current_tax["default_vat_rate"]) != norm_rate
+        ):
+            db.add(
+                CompanyTaxChange(
+                    tenant_id=tenant.id,
+                    revision=current_tax["revision"] + 1,
+                    status=norm_st,
+                    vat_scope=norm_scope,
+                    default_vat_rate=norm_rate,
+                    reason="Condición de IVA declarada al activar cuenta",
+                    changed_by=user.id,
+                )
+            )
 
     ip_raw = request.client.host if request.client else "127.0.0.1"
     ua_raw = request.headers.get("user-agent", "browser")

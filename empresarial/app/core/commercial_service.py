@@ -375,7 +375,11 @@ def create_sale_atomic(
     db.add(sale)
     db.flush()
     sale.tax_snapshot = SaleTaxSnapshot(
-        tenant_id=tenant_id, sale_id=sale.id, revision=policy["revision"], status=policy["status"]
+        tenant_id=tenant_id,
+        sale_id=sale.id,
+        revision=policy["revision"],
+        status=policy["status"],
+        vat_scope=policy.get("vat_scope"),
     )
 
     for prod, qty, unit_price, discount in resolved_items:

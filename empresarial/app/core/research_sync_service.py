@@ -18,7 +18,16 @@ from sqlalchemy import create_engine, func, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.models import CompanyUIPreference, Product, Sale, Tenant, User, UserViewSetting
+from app.core.company_tax import normalize_tax_settings, tax_profile
+from app.core.models import (
+    CompanyTaxChange,
+    CompanyUIPreference,
+    Product,
+    Sale,
+    Tenant,
+    User,
+    UserViewSetting,
+)
 from app.core.provisioning_service import DENSITY_LABELS, FOCUS_LABELS
 from app.core.security import hash_password
 from app.telemetry.impact_service import is_demo_or_synthetic_tenant, normalize_real_subsector
@@ -83,6 +92,18 @@ def generate_temp_password() -> str:
 _RESEARCH_COMPLETE_SQL = """
 SELECT c.id, c.name, c.city, c.size,
        COALESCE(cc.name, c.name), COALESCE(cc.detail, ''),
+       r.data,
+       COALESCE(c.vat_regime, 'por_confirmar'), COALESCE(c.vat_rate, '')
+FROM companies c
+JOIN responses r ON r.company_id = c.id
+LEFT JOIN company_contacts cc ON cc.company_id = c.id
+WHERE r.category = 'mercado' AND r.status = 'complete'
+ORDER BY c.id ASC
+"""
+
+_RESEARCH_COMPLETE_SQL_LEGACY = """
+SELECT c.id, c.name, c.city, c.size,
+       COALESCE(cc.name, c.name), COALESCE(cc.detail, ''),
        r.data
 FROM companies c
 JOIN responses r ON r.company_id = c.id
@@ -92,9 +113,24 @@ ORDER BY c.id ASC
 """
 
 
+def _map_research_vat(vat_regime: str | None, vat_rate: str | None) -> tuple[str, str, Decimal] | None:
+    regime = str(vat_regime or "por_confirmar").strip().lower()
+    rate_str = str(vat_rate or "").strip()
+    if regime == "no_aplica":
+        return "not_responsible", "none", Decimal("0.00")
+    if regime == "general_todos":
+        return normalize_tax_settings("responsible", "all_products", rate_str or "19.00")
+    if regime == "algunos_productos":
+        return normalize_tax_settings("responsible", "per_product", rate_str or "19.00")
+    return None
+
+
 def _normalize_research_rows(rows: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
     results_by_id: dict[int, dict[str, Any]] = {}
-    for cid, name, city, size, owner_name, detail, raw_json in rows:
+    for row in rows:
+        cid, name, city, size, owner_name, detail, raw_json = row[:7]
+        vat_regime = row[7] if len(row) > 7 else "por_confirmar"
+        vat_rate = row[8] if len(row) > 8 else ""
         clean_name = str(name or "").strip()
         if not clean_name or "[demo" in clean_name.lower() or "[qa" in clean_name.lower():
             continue
@@ -118,6 +154,8 @@ def _normalize_research_rows(rows: list[tuple[Any, ...]]) -> list[dict[str, Any]
             "size": str(size or "Pequeña"),
             "owner_full_name": (str(owner_name or "").strip() or clean_name),
             "contact_detail": detail_str,
+            "vat_regime": str(vat_regime or "por_confirmar").strip(),
+            "vat_rate": str(vat_rate or "").strip(),
             "answers": ans,
         }
     return list(results_by_id.values())
@@ -130,7 +168,10 @@ def load_companies_from_research_sqlite(sqlite_path: str | Path) -> list[dict[st
         return []
     conn = sqlite3.connect(str(path))
     try:
-        rows = conn.execute(_RESEARCH_COMPLETE_SQL).fetchall()
+        try:
+            rows = conn.execute(_RESEARCH_COMPLETE_SQL).fetchall()
+        except sqlite3.OperationalError:
+            rows = conn.execute(_RESEARCH_COMPLETE_SQL_LEGACY).fetchall()
     finally:
         conn.close()
     return _normalize_research_rows(rows)
@@ -150,7 +191,10 @@ def load_companies_from_research_database(database_url: str) -> list[dict[str, A
     engine = create_engine(url, pool_pre_ping=True, connect_args=connect_args)
     try:
         with engine.connect() as conn:
-            rows = conn.execute(text(_RESEARCH_COMPLETE_SQL)).fetchall()
+            try:
+                rows = conn.execute(text(_RESEARCH_COMPLETE_SQL)).fetchall()
+            except SQLAlchemyError:
+                rows = conn.execute(text(_RESEARCH_COMPLETE_SQL_LEGACY)).fetchall()
     except SQLAlchemyError as exc:
         raise HTTPException(
             status_code=502,
@@ -390,6 +434,21 @@ def sync_research_companies(
         if not db.query(UserViewSetting).filter_by(user_id=user.id, tenant_id=tenant.id).first():
             db.add(UserViewSetting(user_id=user.id, tenant_id=tenant.id, view_mode="personalized"))
 
+        mapped_vat = _map_research_vat(item.get("vat_regime"), item.get("vat_rate"))
+        if mapped_vat and tax_profile(db, tenant.id)["revision"] == 0:
+            tax_st, tax_scope, tax_rate = mapped_vat
+            db.add(
+                CompanyTaxChange(
+                    tenant_id=tenant.id,
+                    revision=1,
+                    status=tax_st,
+                    vat_scope=tax_scope,
+                    default_vat_rate=tax_rate,
+                    reason="Condición de IVA sincronizada desde Research Studio",
+                    changed_by=user.id,
+                )
+            )
+
         focus_label = FOCUS_LABELS.get(profile.primary_focus, profile.primary_focus)
         density_label = DENSITY_LABELS.get(
             profile.preferred_chart_density, profile.preferred_chart_density
@@ -508,6 +567,19 @@ def list_real_client_credentials(
                 access_url=access_url,
             )
 
+        t_prof = tax_profile(db, tenant.id)
+        t_status = t_prof["status"]
+        t_scope = t_prof["vat_scope"]
+        t_rate = t_prof["default_vat_rate"]
+        if t_status == "not_responsible":
+            tax_label = "Sin IVA"
+        elif t_status == "responsible" and t_scope == "all_products":
+            tax_label = f"IVA General {round(float(t_rate))}%"
+        elif t_status == "responsible":
+            tax_label = "IVA Mixto"
+        else:
+            tax_label = "IVA pendiente"
+
         wa_phone = format_whatsapp_e164_co(user.phone)
         rows.append(
             {
@@ -527,6 +599,10 @@ def list_real_client_credentials(
                 "products_count": products_count,
                 "sales_count": sales_count,
                 "adoption_status": adoption_status,
+                "tax_status": t_status,
+                "vat_scope": t_scope,
+                "default_vat_rate": t_rate,
+                "tax_label": tax_label,
                 "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
                 "primary_focus": focus,
                 "primary_focus_label": focus_label,

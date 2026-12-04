@@ -65,6 +65,9 @@ function openDrawer(drawerId, { focus = true } = {}) {
       calculateCartTotals();
     }
   }
+  if (drawerId === 'drawer-product') {
+    syncProductVatUi('prod');
+  }
   if (focus) {
     drawerTriggers.set(backdrop, document.activeElement);
     const panel = backdrop.querySelector('.drawer-panel');
@@ -401,6 +404,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const formImport = document.getElementById('form-import');
   const taxForm = document.getElementById('company-tax-form');
   if (taxForm) taxForm.addEventListener('submit', handleCompanyTaxChange);
+  const taxModeSelect = document.getElementById('company-tax-status');
+  if (taxModeSelect) {
+    taxModeSelect.addEventListener('change', syncCompanyTaxFormVisibility);
+    syncCompanyTaxFormVisibility();
+  }
   if (formImport) formImport.addEventListener('submit', handleImportSubmit);
 
   // Subida con preview instantáneo de foto de producto
@@ -408,6 +416,12 @@ document.addEventListener('DOMContentLoaded', () => {
   if (prodImgInput) {
     prodImgInput.addEventListener('change', handleProductImageSelection);
   }
+  ['prod', 'edit-prod'].forEach((prefix) => {
+    document.getElementById(`${prefix}-price`)?.addEventListener('input', () => updateProductVatPreview(prefix));
+    document.getElementById(`${prefix}-vat-rate`)?.addEventListener('change', () => updateProductVatPreview(prefix));
+    document.getElementById(`btn-${prefix}-extract-vat`)?.addEventListener('click', () => extractVatFromGrossPrice(prefix));
+  });
+  syncProductVatUi('prod');
 
   // Inspección interactiva de archivo Excel/CSV
   const importFileInput = document.getElementById('import-file');
@@ -1129,7 +1143,9 @@ function renderCart() {
     prods.forEach((p) => {
       const opt = document.createElement('option');
       opt.value = p.id;
-      opt.textContent = `${p.sku} - ${p.name} (Stock: ${formatQtyValue(p.stock_qty)} ${p.unit || 'und'} | ${formatCOP(p.sale_price)})`;
+      const effVat = effectiveProductVatRate(p);
+      const vatTxt = effVat > 0 ? ` | IVA ${effVat}%` : '';
+      opt.textContent = `${p.sku} - ${p.name} (Stock: ${formatQtyValue(p.stock_qty)} ${p.unit || 'und'} | ${formatCOP(p.sale_price)}${vatTxt})`;
       opt.setAttribute('data-price', p.sale_price);
       opt.setAttribute('data-stock', p.stock_qty);
       if (p.id === line.product_id) {
@@ -1230,6 +1246,17 @@ function scaledUnsigned(value, places) {
   return BigInt(whole) * 10n ** BigInt(places) + BigInt(fraction.slice(0,places).padEnd(places,'0') || '0');
 }
 
+function effectiveProductVatRate(prod) {
+  const rawTaxStatus = dashboardData.company_tax?.status || 'pending';
+  const taxStatus = rawTaxStatus === 'pending' && window.__SPOTLIGHT_TRAINING_ACTIVE__ ? 'not_responsible' : rawTaxStatus;
+  if (taxStatus === 'not_responsible') return 0;
+  const vatScope = dashboardData.company_tax?.vat_scope || (taxStatus === 'responsible' ? 'per_product' : 'none');
+  if (taxStatus === 'responsible' && vatScope === 'all_products') {
+    return Number(dashboardData.company_tax?.default_vat_rate || 19);
+  }
+  return prod ? Number(prod.vat_rate) || 0 : 0;
+}
+
 function lineAmounts(quantity, price, rate) {
   const baseCents=(scaledUnsigned(quantity,3)*scaledUnsigned(price,2)+500n)/1000n;
   const vatCents=(baseCents*scaledUnsigned(rate,2)+5000n)/10000n;
@@ -1242,6 +1269,7 @@ function calculateCartTotals() {
   let vatTotal = 0;
   const rawTaxStatus = dashboardData.company_tax?.status || 'pending';
   const taxStatus = rawTaxStatus === 'pending' && window.__SPOTLIGHT_TRAINING_ACTIVE__ ? 'not_responsible' : rawTaxStatus;
+  const vatScope = dashboardData.company_tax?.vat_scope || (taxStatus === 'responsible' ? 'per_product' : 'none');
   let stockErrorMsg = taxStatus === 'pending' ? 'Confirma la condición de IVA de la empresa antes de vender.' : '';
   const quantitiesByProduct = new Map();
 
@@ -1264,7 +1292,7 @@ function calculateCartTotals() {
       stockErrorMsg = 'Ingresa una cantidad mayor a cero (hasta tres decimales).';
     }
 
-    const rate = taxStatus === 'not_responsible' ? 0 : (prod ? Number(prod.vat_rate) : 0);
+    const rate = effectiveProductVatRate(prod);
     const amounts=lineAmounts(qty,price,rate);
     grossSum += amounts.base;
     vatTotal += amounts.vat;
@@ -1276,6 +1304,7 @@ function calculateCartTotals() {
 
   const subtotalEl = document.getElementById('sale-subtotal-display');
   const vatEl = document.getElementById('sale-vat-display');
+  const vatModeNoteEl = document.getElementById('sale-vat-mode-note');
   const totalEl = document.getElementById('sale-total-display');
   const warningEl = document.getElementById('cart-stock-warning');
   const warningText = document.getElementById('cart-stock-warning-text');
@@ -1284,6 +1313,18 @@ function calculateCartTotals() {
   if (subtotalEl) subtotalEl.textContent = formatCOP(subtotal);
   if (vatEl) vatEl.textContent = taxStatus === 'pending' ? 'Por confirmar' : formatCOP(vatTotal);
   if (totalEl) totalEl.textContent = taxStatus === 'pending' ? 'Por confirmar' : formatCOP(total);
+  if (vatModeNoteEl) {
+    if (taxStatus === 'not_responsible') {
+      vatModeNoteEl.textContent = 'Empresa configurada sin IVA (puedes activarlo en Mis Datos).';
+    } else if (taxStatus === 'responsible' && vatScope === 'all_products') {
+      const defRate = Number(dashboardData.company_tax?.default_vat_rate || 19);
+      vatModeNoteEl.textContent = `IVA general ${defRate}% activo en todos los productos.`;
+    } else if (taxStatus === 'responsible') {
+      vatModeNoteEl.textContent = 'IVA calculado según la tarifa de cada producto.';
+    } else {
+      vatModeNoteEl.textContent = 'Confirma la condición de IVA en Mis Datos.';
+    }
+  }
 
   if (warningEl) warningEl.style.display = stockErrorMsg ? 'block' : 'none';
   if (warningText) warningText.textContent = stockErrorMsg;
@@ -2003,6 +2044,7 @@ function openEditProductDrawer(productId) {
     const normVat = String(Math.round(Number(prod.vat_rate) || 0));
     vatEl.value = ['0', '5', '19'].includes(normVat) ? normVat : '0';
   }
+  syncProductVatUi('edit-prod', prod);
   document.getElementById('edit-prod-stock-display').value = `${prod.stock_qty || 0} ${prod.unit || 'und'}`;
   document.getElementById('edit-prod-min-stock').value = parseFloat(prod.min_stock) || 0;
   document.getElementById('edit-prod-image-url').value = prod.image_url || '';
@@ -2297,24 +2339,156 @@ async function openSaleDetailDrawer(saleId) {
 }
 window.openSaleDetailDrawer = openSaleDetailDrawer;
 
+function syncProductVatUi(prefix, existingProd = null) {
+  const ct = dashboardData.company_tax || {};
+  const taxStatus = ct.status || 'pending';
+  const vatScope = ct.vat_scope || (taxStatus === 'responsible' ? 'per_product' : 'none');
+  const defaultRate = String(Math.round(Number(ct.default_vat_rate || 19)));
+  const priceLabel = document.getElementById(`${prefix}-price-label`);
+  const vatEl = document.getElementById(`${prefix}-vat-rate`);
+  const noticeEl = document.getElementById(`${prefix}-vat-company-notice`);
+
+  if (priceLabel) {
+    priceLabel.textContent =
+      taxStatus === 'responsible'
+        ? 'Precio de venta base sin IVA (COP) *'
+        : 'Precio de venta al público (COP) *';
+  }
+  if (vatEl) {
+    if (taxStatus === 'not_responsible') {
+      vatEl.value = '0';
+      vatEl.disabled = true;
+    } else if (taxStatus === 'responsible' && vatScope === 'all_products') {
+      vatEl.value = ['5', '19'].includes(defaultRate) ? defaultRate : '19';
+      vatEl.disabled = true;
+    } else {
+      vatEl.disabled = false;
+      if (!existingProd && taxStatus === 'responsible' && ['5', '19'].includes(defaultRate)) {
+        vatEl.value = defaultRate;
+      }
+    }
+  }
+  if (noticeEl) {
+    if (taxStatus === 'not_responsible') {
+      noticeEl.style.color = '#92400E';
+      noticeEl.textContent =
+        'Tu empresa está configurada como No responsable de IVA (ventas al 0%). Si cobras IVA, actívalo en Mis Datos.';
+    } else if (taxStatus === 'responsible' && vatScope === 'all_products') {
+      const rTxt = ['5', '19'].includes(defaultRate) ? defaultRate : '19';
+      noticeEl.style.color = '#065F46';
+      noticeEl.textContent = `IVA general activo: ${rTxt}% en todos los productos (puedes cambiar a mixto en Mis Datos).`;
+    } else if (taxStatus === 'responsible') {
+      noticeEl.style.color = 'var(--ink-secondary)';
+      noticeEl.textContent = 'Modo mixto activo: define 0%, 5% o 19% según este producto.';
+    } else {
+      noticeEl.style.color = '#92400E';
+      noticeEl.textContent = 'Confirma primero la condición de IVA de tu empresa en Mis Datos.';
+    }
+  }
+  updateProductVatPreview(prefix);
+}
+
+function updateProductVatPreview(prefix) {
+  const ct = dashboardData.company_tax || {};
+  const taxStatus = ct.status || 'pending';
+  const vatScope = ct.vat_scope || (taxStatus === 'responsible' ? 'per_product' : 'none');
+  const priceEl = document.getElementById(`${prefix}-price`);
+  const vatEl = document.getElementById(`${prefix}-vat-rate`);
+  const previewBox = document.getElementById(`${prefix}-price-preview`);
+  const previewText = document.getElementById(`${prefix}-price-preview-text`);
+  if (!previewBox || !previewText) return;
+
+  const price = parseFloat(priceEl?.value) || 0;
+  const rate =
+    taxStatus === 'not_responsible'
+      ? 0
+      : taxStatus === 'responsible' && vatScope === 'all_products'
+        ? Number(ct.default_vat_rate || 19)
+        : Number(vatEl?.value || 0);
+
+  if (taxStatus !== 'not_responsible' && rate > 0 && price > 0) {
+    const amt = lineAmounts(1, price, rate);
+    previewText.textContent = `Base: ${formatCOP(amt.base)} · IVA (${rate}%): ${formatCOP(amt.vat)} · Total al cliente: ${formatCOP(amt.base + amt.vat)}`;
+    previewBox.style.display = 'block';
+  } else {
+    previewBox.style.display = 'none';
+  }
+}
+
+function extractVatFromGrossPrice(prefix) {
+  const ct = dashboardData.company_tax || {};
+  const taxStatus = ct.status || 'pending';
+  const vatScope = ct.vat_scope || (taxStatus === 'responsible' ? 'per_product' : 'none');
+  const priceEl = document.getElementById(`${prefix}-price`);
+  const vatEl = document.getElementById(`${prefix}-vat-rate`);
+  const gross = parseFloat(priceEl?.value) || 0;
+  const rate =
+    taxStatus === 'responsible' && vatScope === 'all_products'
+      ? Number(ct.default_vat_rate || 19)
+      : Number(vatEl?.value || 0);
+  if (gross > 0 && rate > 0 && priceEl) {
+    priceEl.value = (Math.round((gross / (1 + rate / 100)) * 100) / 100).toFixed(2);
+    updateProductVatPreview(prefix);
+    if (prefix === 'edit-prod') calculateEditProductMargin();
+  }
+}
+
+function syncCompanyTaxFormVisibility() {
+  const modeSel = document.getElementById('company-tax-status');
+  const rateGroup = document.getElementById('company-vat-rate-group');
+  const applyWrap = document.getElementById('company-tax-apply-wrap');
+  const mode = modeSel ? modeSel.value : 'pending';
+  const isResp = mode === 'responsible_all' || mode === 'responsible_partial' || mode === 'responsible';
+  if (rateGroup) rateGroup.style.display = isResp ? 'block' : 'none';
+  if (applyWrap) {
+    applyWrap.style.display = mode === 'responsible_all' || mode === 'not_responsible' ? 'block' : 'none';
+  }
+}
+
 async function handleCompanyTaxChange(event) {
   event.preventDefault();
   const button = document.getElementById('company-tax-save');
   const result = document.getElementById('company-tax-result');
+  const mode = document.getElementById('company-tax-status')?.value || 'pending';
+  const defaultRateEl = document.getElementById('company-default-vat-rate');
+  const applyEl = document.getElementById('company-tax-apply-products');
+  let status = mode;
+  let vatScope = 'none';
+  let defaultRate = '0';
+  if (mode === 'responsible_all') {
+    status = 'responsible';
+    vatScope = 'all_products';
+    defaultRate = defaultRateEl ? defaultRateEl.value : '19';
+  } else if (mode === 'responsible_partial' || mode === 'responsible') {
+    status = 'responsible';
+    vatScope = 'per_product';
+    defaultRate = defaultRateEl ? defaultRateEl.value : '19';
+  }
+  const applyToProducts = Boolean(
+    applyEl && applyEl.checked && (mode === 'responsible_all' || mode === 'not_responsible')
+  );
   button.disabled = true;
   try {
     const response = await fetch(`${ROOT_PATH}/api/company/tax`, {
       method: 'PUT', headers: getAuthHeaders({'Content-Type':'application/json'}),
-      body: JSON.stringify({status:document.getElementById('company-tax-status').value,
-        reason:document.getElementById('company-tax-reason').value,
-        expected_revision:dashboardData.company_tax.revision}),
+      body: JSON.stringify({
+        status,
+        vat_scope: vatScope,
+        default_vat_rate: defaultRate,
+        apply_to_products: applyToProducts,
+        reason: document.getElementById('company-tax-reason').value,
+        expected_revision: dashboardData.company_tax.revision,
+      }),
     });
     const data = await response.json();
     if (!response.ok) {
       result.textContent = typeof data.detail === 'string' ? data.detail : 'Revisa la condición y el motivo del cambio.';
       return;
     }
-    result.textContent = 'Condición guardada. Se actualizarán los totales de las operaciones nuevas.';
+    const updTxt = data.updated_products_count
+      ? ` Se actualizaron ${data.updated_products_count} producto(s) del catálogo.`
+      : '';
+    result.textContent = `Condición guardada.${updTxt} Los totales nuevos aplicarán esta tarifa.`;
     location.reload();
   } catch (error) {
     result.textContent = 'No se pudo confirmar el cambio. Recarga para verificar el estado antes de reintentar.';

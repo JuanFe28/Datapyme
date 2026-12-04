@@ -111,6 +111,26 @@
         </select>
         {% if 'has_records' in errors %}<small class="field-error">{{errors['has_records']}}</small>{% endif %}
       </label>
+
+      <label class="form-field">
+        ¿Su negocio cobra o maneja IVA en sus ventas? *
+        <select name="vat_regime" id="regVatRegime" required>
+          {% for opt in choices.get('vat_regime_options', []) %}
+          <option value="{{opt.value}}" {{'selected' if values.get('vat_regime', 'por_confirmar')==opt.value}}>{{opt.label}}</option>
+          {% endfor %}
+        </select>
+        {% if 'vat_regime' in errors %}<small class="field-error">{{errors['vat_regime']}}</small>{% endif %}
+      </label>
+
+      <label class="form-field" id="regVatRateWrap" {{'hidden' if values.get('vat_regime') not in ('general_todos', 'algunos_productos')}}>
+        Tarifa predominante de IVA *
+        <select name="vat_rate" id="regVatRate">
+          <option value="19" {{'selected' if values.get('vat_rate', '19')=='19'}}>19 % (Tarifa general)</option>
+          <option value="5" {{'selected' if values.get('vat_rate')=='5'}}>5 % (Tarifa reducida)</option>
+        </select>
+        <small style="color: #64748b; font-size: 12px; margin-top: 4px; display: block;">Se usará para estadísticas y para preconfigurar tu cuenta en Datapyme.</small>
+        {% if 'vat_rate' in errors %}<small class="field-error">{{errors['vat_rate']}}</small>{% endif %}
+      </label>
     </div>
 
     <!-- Sección 02: Contacto -->

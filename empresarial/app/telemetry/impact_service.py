@@ -328,6 +328,52 @@ def compute_platform_impact_telemetry(
     ]
 
     chain_audit = verify_legal_consents_chain(db)
+
+    real_ids = [t.id for t in real_tenants]
+    tax_profiles = [tax_profile(db, tid) for tid in real_ids]
+    total_real = len(real_ids)
+    resp_profiles = [p for p in tax_profiles if p["status"] == "responsible"]
+    resp_all = sum(1 for p in resp_profiles if p["vat_scope"] == "all_products")
+    resp_part = len(resp_profiles) - resp_all
+    not_resp_cnt = sum(1 for p in tax_profiles if p["status"] == "not_responsible")
+    pend_cnt = total_real - len(resp_profiles) - not_resp_cnt
+    rate_counts = {"19": 0, "5": 0, "0": 0}
+    for p in tax_profiles:
+        if p["status"] == "not_responsible":
+            rate_counts["0"] += 1
+        elif p["status"] == "responsible":
+            r_int = round(float(p.get("default_vat_rate") or 0))
+            if r_int == 19:
+                rate_counts["19"] += 1
+            elif r_int == 5:
+                rate_counts["5"] += 1
+    active_prods_all = (
+        db.query(Product)
+        .filter(
+            Product.tenant_id.in_(real_ids),
+            Product.is_training_data.is_(False),
+            Product.is_active.is_(True),
+        )
+        .all()
+        if real_ids
+        else []
+    )
+    taxed_prods = sum(1 for pr in active_prods_all if Decimal(str(pr.vat_rate)) > Decimal("0.00"))
+    exempt_prods = len(active_prods_all) - taxed_prods
+    tax_distribution = {
+        "total_real_tenants": total_real,
+        "responsible_count": len(resp_profiles),
+        "responsible_pct": round(100 * len(resp_profiles) / total_real, 1) if total_real else 0.0,
+        "responsible_all_count": resp_all,
+        "responsible_per_product_count": resp_part,
+        "not_responsible_count": not_resp_cnt,
+        "not_responsible_pct": round(100 * not_resp_cnt / total_real, 1) if total_real else 0.0,
+        "pending_count": pend_cnt,
+        "pending_pct": round(100 * pend_cnt / total_real, 1) if total_real else 0.0,
+        "rate_counts": rate_counts,
+        "products_taxed_count": taxed_prods,
+        "products_exempt_count": exempt_prods,
+    }
     db.commit()
 
     return {
@@ -339,6 +385,7 @@ def compute_platform_impact_telemetry(
         "generated_at": utcnow().isoformat(),
         "global": global_metrics,
         "subsectors": subsector_cohorts,
+        "tax_distribution": tax_distribution,
         "legal_consents_integrity": chain_audit,
     }
 

@@ -11,13 +11,20 @@ from .analytics import filtered_records,build_analysis,query_string
 from questions import QUESTION_SETS,Q_MAP
 
 router=APIRouter()
-CHOICES={'city':['Bucaramanga','Otro / por verificar'],'activity':['Comercio minorista','Comercio mayorista','Servicios','Manufactura','Otra / verificar'],'size':['Microempresa','Pequeña','Mediana','Grande','Desconocida'],'has_records':['Sí, ambos','Solo ventas','Solo inventarios','No / no sabe'],'willing':['Sí','Tal vez','No','No contactado'],'verification_status':['pendiente','verificada'],'operating_status':['activa','inactiva','pendiente'],'respondent_role':['No contactado','Propietario','Propietario o socio','Gerente o administrador','Administrador','Responsable de ventas','Responsable de inventarios','Otro']}
+CHOICES={'city':['Bucaramanga','Otro / por verificar'],'activity':['Comercio minorista','Comercio mayorista','Servicios','Manufactura','Otra / verificar'],'size':['Microempresa','Pequeña','Mediana','Grande','Desconocida'],'has_records':['Sí, ambos','Solo ventas','Solo inventarios','No / no sabe'],'willing':['Sí','Tal vez','No','No contactado'],'verification_status':['pendiente','verificada'],'operating_status':['activa','inactiva','pendiente'],'respondent_role':['No contactado','Propietario','Propietario o socio','Gerente o administrador','Administrador','Responsable de ventas','Responsable de inventarios','Otro'],'vat_regime':['por_confirmar','no_aplica','general_todos','algunos_productos'],'vat_rate':['','0','5','19']}
 
 def company_values(form):
-    fields={'name':180,'barrio':120,'city':60,'activity':90,'ciiu':20,'size':30,'source':90,'has_records':40,'respondent_role':90,'willing':30,'notes':4000,'verification_status':20,'operating_status':20}
+    fields={'name':180,'barrio':120,'city':60,'activity':90,'ciiu':20,'size':30,'source':90,'has_records':40,'respondent_role':90,'willing':30,'vat_regime':30,'vat_rate':10,'notes':4000,'verification_status':20,'operating_status':20}
     values={k:str(form.get(k,'' )).strip() for k in fields}
     values['verification_status']=values['verification_status'] or 'pendiente'
     values['operating_status']=values['operating_status'] or 'pendiente'
+    values['vat_regime']=values['vat_regime'] or 'por_confirmar'
+    if values['vat_regime']=='no_aplica':
+        values['vat_rate']='0'
+    elif values['vat_regime']=='por_confirmar':
+        values['vat_rate']=''
+    elif values['vat_rate'] not in ('5','19'):
+        values['vat_rate']='19' if not values['vat_rate'] else values['vat_rate']
     for key,limit in fields.items():
         if len(values[key])>limit: raise HTTPException(422,f'{key}: máximo {limit} caracteres.')
     if len(values['name'])<2 or not values['barrio']: raise HTTPException(422,'Completa nombre comercial y barrio.')

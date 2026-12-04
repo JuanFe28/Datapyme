@@ -1,17 +1,44 @@
 <section style="padding:24px;margin-bottom:24px;background:var(--surface-card);border-radius:16px;" aria-labelledby="tax-settings-title">
   <h2 id="tax-settings-title">Condición de IVA de la empresa</h2>
-  <p style="font-size: 13px; color: var(--ink-secondary); margin: 4px 0 16px;">Indica si tu comercio cobra IVA en sus facturas o si vendes con precio final sin IVA.</p>
+  <p style="font-size: 13px; color: var(--ink-secondary); margin: 4px 0 16px;">
+    Define si tu negocio cobra IVA, si aplica una tarifa general para todos tus productos o si es mixto (por producto).
+  </p>
   {% if current_user.role == 'owner' %}
+  {% set cur_scope = company_tax.vat_scope | default('none') %}
+  {% set cur_mode = 'responsible_all' if (company_tax.status == 'responsible' and cur_scope == 'all_products') else ('responsible_partial' if company_tax.status == 'responsible' else company_tax.status) %}
+  {% set cur_rate = '5' if ((company_tax.default_vat_rate | default('19') | float | round | int) == 5) else '19' %}
   <form id="company-tax-form">
-    <label for="company-tax-status">Condición tributaria</label>
-    <select id="company-tax-status" class="form-input" required>
-      {% for value, label in [('pending','Pendiente de confirmar'),('not_responsible','No responsable de IVA'),('responsible','Responsable de IVA')] %}
-      <option value="{{ value }}" {% if company_tax.status == value %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-    <label for="company-tax-reason">Motivo del cambio o corrección</label>
-    <textarea id="company-tax-reason" class="form-input" minlength="5" maxlength="280" required placeholder="Ej.: condición verificada para las operaciones nuevas"></textarea>
-    <p>Revisa la condición antes de guardar. Una corrección del registro no modifica automáticamente comprobantes anteriores.</p>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px;">
+      <div>
+        <label for="company-tax-status">Modalidad de IVA de tu negocio</label>
+        <select id="company-tax-status" class="form-input" required>
+          <option value="pending" {% if cur_mode == 'pending' %}selected{% endif %}>Pendiente de confirmar</option>
+          <option value="not_responsible" {% if cur_mode == 'not_responsible' %}selected{% endif %}>No responsable de IVA (sin IVA en ventas)</option>
+          <option value="responsible_all" {% if cur_mode == 'responsible_all' %}selected{% endif %}>Responsable de IVA - General en todos los productos</option>
+          <option value="responsible_partial" {% if cur_mode == 'responsible_partial' %}selected{% endif %}>Responsable de IVA - Solo algunos productos (mixto)</option>
+        </select>
+      </div>
+      <div id="company-vat-rate-group" style="display: {% if company_tax.status == 'responsible' %}block{% else %}none{% endif %};">
+        <label for="company-default-vat-rate">Tarifa de IVA general / por defecto</label>
+        <select id="company-default-vat-rate" class="form-input">
+          <option value="19" {% if cur_rate == '19' %}selected{% endif %}>19% - Tarifa general</option>
+          <option value="5" {% if cur_rate == '5' %}selected{% endif %}>5% - Tarifa reducida</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="company-tax-apply-wrap" style="display: {% if cur_mode in ('responsible_all', 'not_responsible') %}block{% else %}none{% endif %}; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-subtle); border: var(--border-subtle);">
+      <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; font-size: 13px;">
+        <input type="checkbox" id="company-tax-apply-products" checked style="margin-top: 2px;">
+        <span>Aplicar automáticamente esta tarifa a todos los productos activos del catálogo actual (las ventas anteriores no se modifican).</span>
+      </label>
+    </div>
+
+    <label for="company-tax-reason">Motivo del cambio o confirmación</label>
+    <textarea id="company-tax-reason" class="form-input" minlength="5" maxlength="280" required placeholder="Ej.: Comercio responsable de IVA general del 19%"></textarea>
+    <p style="font-size: 12px; color: var(--ink-muted); margin-top: 6px;">
+      Revisa la condición antes de guardar. Los cambios aplican a las ventas nuevas sin alterar comprobantes históricos.
+    </p>
     <button type="submit" id="company-tax-save" class="btn btn-primary">Guardar condición de IVA</button>
     <p id="company-tax-result" role="status" aria-live="polite"></p>
   </form>
@@ -19,7 +46,8 @@
   <h3>Historial de cambios</h3>
   <ul>
     {% for change in company_tax.history %}
-    <li>Revisión {{ change.revision }} · {{ change.changed_at | date_es }} UTC · {{ {'responsible':'Responsable','not_responsible':'No responsable','pending':'Pendiente'}[change.status] }} · {{ change.reason }}</li>
+    {% set scope_txt = ' · General ' ~ (change.default_vat_rate | float | round | int) ~ '%' if (change.status == 'responsible' and change.vat_scope == 'all_products') else (' · Por producto' if change.status == 'responsible' else '') %}
+    <li>Revisión {{ change.revision }} · {{ change.changed_at | date_es }} UTC · {{ {'responsible':'Responsable','not_responsible':'No responsable','pending':'Pendiente'}[change.status] }}{{ scope_txt }} · {{ change.reason }}</li>
     {% else %}<li>Sin condición confirmada ni cambios registrados.</li>{% endfor %}
   </ul>
 </section>
