@@ -1,5 +1,6 @@
 """Filtros y serializadores de Jinja2 para la capa de presentación de Datapyme Empresarial."""
 
+import re
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -8,6 +9,8 @@ from fastapi.templating import Jinja2Templates
 
 from app.core.commercial_service import THREE_PLACES, TWO_PLACES
 from app.core.models import Sale
+
+_ARCHIVED_SKU_SUFFIX_RE = re.compile(r"__DEL_[0-9a-f]{8}$", re.IGNORECASE)
 
 
 def serialize_sale(sale: Sale) -> dict[str, Any]:
@@ -36,7 +39,7 @@ def serialize_sale(sale: Sale) -> dict[str, Any]:
                 "id": it.id,
                 "product_id": it.product_id,
                 "product_name": it.product.name if it.product else "Producto",
-                "product_sku": it.product.sku if it.product else "-",
+                "product_sku": (_ARCHIVED_SKU_SUFFIX_RE.sub("", it.product.sku) if it.product else "-"),
                 "product_unit": it.product.unit if it.product else "und",
                 "product_image_url": it.product.image_url if it.product else None,
                 "quantity": str(Decimal(str(it.quantity)).quantize(THREE_PLACES)),

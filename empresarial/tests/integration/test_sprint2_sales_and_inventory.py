@@ -329,3 +329,176 @@ def test_perfumery_ml_g_l_units_sale_dashboard_csv_and_import(client):
     assert by_sku["ES-01"]["unit"] == "ml"
     assert by_sku["CR-01"]["unit"] == "g"
     assert by_sku["AL-01"]["unit"] == "l"
+
+
+def test_stock_correction_delete_product_and_fractional_presentation_sale(client):
+    """
+    Verifica:
+    1. Corrección directa de existencias (`stock_correction`) al alza y a la baja sin contar como merma.
+    2. Venta fraccionada (3 ml y 5 ml) con precios por presentación y descuento por redondeo exacto.
+    3. Eliminación segura (`DELETE /api/products/{id}`): oculta de catálogo/alertas/KPIs, conserva recibo y libera SKU.
+    """
+    from app.analytics.profitability import get_tenant_profitability_payload
+    from app.core.models import InventoryMovement, Product
+
+    token, tenant_id = _register_company(
+        client, email="fraccionado@negocio.co", name="Comercio Fraccionado S.A.S."
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Configurar como no responsable de IVA para validar cálculo directo de presentaciones
+    client.put(
+        "/api/company/tax",
+        headers=headers,
+        json={
+            "status": "not_responsible",
+            "reason": "Régimen simplificado sin IVA",
+            "expected_revision": 0,
+        },
+    )
+
+    p_res = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "sku": "FRAC-01",
+            "name": "Esencia Concentrada",
+            "category": "Fraccionado",
+            "unit": "ml",
+            "cost_price": "2000.00",
+            "sale_price": "3500.00",
+            "vat_rate": "0.00",
+            "initial_stock": "1",
+            "min_stock": "15",
+        },
+    )
+    assert p_res.status_code == 201, p_res.text
+    prod = p_res.json()
+    assert Decimal(prod["stock_qty"]) == Decimal("1.000")
+
+    # 1. Corrección directa de 1 -> 100 ml y luego 100 -> 80 ml
+    corr_up = client.post(
+        "/api/inventory/movements",
+        headers=headers,
+        json={
+            "product_id": prod["id"],
+            "movement_type": "stock_correction",
+            "target_stock": "100",
+            "reason": "Error de digitación inicial (frasco 100 ml)",
+        },
+    )
+    assert corr_up.status_code == 201, corr_up.text
+    assert Decimal(corr_up.json()["quantity"]) == Decimal("99.000")
+    assert Decimal(corr_up.json()["new_stock_qty"]) == Decimal("100.000")
+
+    corr_down = client.post(
+        "/api/inventory/movements",
+        headers=headers,
+        json={
+            "product_id": prod["id"],
+            "movement_type": "stock_correction",
+            "target_stock": "80",
+            "reason": "Ajuste exacto por conteo físico",
+        },
+    )
+    assert corr_down.status_code == 201, corr_down.text
+    assert Decimal(corr_down.json()["quantity"]) == Decimal("-20.000")
+    assert Decimal(corr_down.json()["new_stock_qty"]) == Decimal("80.000")
+
+    noop = client.post(
+        "/api/inventory/movements",
+        headers=headers,
+        json={
+            "product_id": prod["id"],
+            "movement_type": "stock_correction",
+            "target_stock": "80",
+            "reason": "Sin cambios",
+        },
+    )
+    assert noop.status_code == 201
+    assert noop.json()["movement_id"] is None
+    assert Decimal(noop.json()["quantity"]) == Decimal("0.000")
+
+    neg_corr = client.post(
+        "/api/inventory/movements",
+        headers=headers,
+        json={
+            "product_id": prod["id"],
+            "movement_type": "stock_correction",
+            "target_stock": "-1",
+            "reason": "Inválido",
+        },
+    )
+    assert neg_corr.status_code == 422
+
+    # Verificar que la corrección a la baja NO genera falsa merma ni rompe Kardex
+    with client.app.state.Session() as db:
+        pnl = get_tenant_profitability_payload(db, tenant_id, period_days=30)
+        assert Decimal(pnl["pnl"]["shrinkage_loss_cop"]) == Decimal("0.00")
+        kardex_sum = (
+            db.query(func.sum(InventoryMovement.quantity))
+            .filter_by(tenant_id=tenant_id, product_id=prod["id"])
+            .scalar()
+        )
+        assert Decimal(str(kardex_sum)) == Decimal("80.000")
+
+    # 2. Venta de 3 ml a $10.000 (unit_price=3333.34, discount=0.02) y 5 ml a $22.000 (4400/ml)
+    sale_res = client.post(
+        "/api/sales",
+        headers=headers,
+        json={
+            "customer_label": "Cliente Presentaciones",
+            "payment_method": "transfer",
+            "items": [
+                {"product_id": prod["id"], "quantity": "3", "unit_price": "3333.34", "discount": "0.02"},
+                {"product_id": prod["id"], "quantity": "5", "unit_price": "4400.00", "discount": "0.00"},
+            ],
+        },
+    )
+    assert sale_res.status_code == 201, sale_res.text
+    sale = sale_res.json()
+    assert Decimal(sale["total"]) == Decimal("32000.00")
+    assert Decimal(sale["cogs_total"]) == Decimal("16000.00")
+    after_sale = client.get(f"/api/products/{prod['id']}", headers=headers).json()
+    assert Decimal(after_sale["stock_qty"]) == Decimal("72.000")
+
+    # 3. Eliminar producto de forma segura y reutilizar el SKU FRAC-01
+    del_res = client.delete(f"/api/products/{prod['id']}", headers=headers)
+    assert del_res.status_code == 200, del_res.text
+    assert del_res.json()["deleted"] is True
+    assert del_res.json()["is_active"] is False
+
+    # No aparece en GET /api/products ni en alertas ni en dashboard HTML
+    assert client.get("/api/products", headers=headers).json() == []
+    assert len(client.get("/api/products?include_inactive=true", headers=headers).json()) == 1
+    alerts = client.get("/api/inventory/alerts", headers=headers).json()
+    assert not any(alerts.values())
+
+    # El comprobante histórico conserva el SKU limpio (sin __DEL_) y líneas intactas
+    receipt = client.get(f"/api/sales/{sale['id']}", headers=headers).json()
+    assert receipt["items"][0]["product_sku"] == "FRAC-01"
+
+    # Kardex inmutable preservado en DB y SKU FRAC-01 libre para volver a crearse
+    with client.app.state.Session() as db:
+        assert db.get(Product, prod["id"]).is_active is False
+        assert (
+            db.query(InventoryMovement).filter_by(tenant_id=tenant_id, product_id=prod["id"]).count()
+            >= 4
+        )
+
+    recreate = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "sku": "FRAC-01",
+            "name": "Esencia Concentrada Recargada",
+            "category": "Fraccionado",
+            "unit": "ml",
+            "cost_price": "2000.00",
+            "sale_price": "3500.00",
+            "vat_rate": "0.00",
+            "initial_stock": "100",
+            "min_stock": "15",
+        },
+    )
+    assert recreate.status_code == 201, recreate.text

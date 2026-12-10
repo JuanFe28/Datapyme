@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.commercial_service import (
     THREE_PLACES,
     TWO_PLACES,
+    archive_product_safe,
     create_product_with_initial_stock,
     normalize_unit_of_measure,
     parse_colombian_decimal,
@@ -71,11 +72,15 @@ async def upload_product_image_endpoint(
 
 @router.get("")
 def list_products(
+    include_inactive: bool = False,
     ctx: tuple[User, Tenant] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
     _, tenant = ctx
-    prods = db.query(Product).filter_by(tenant_id=tenant.id).order_by(Product.sku.asc()).all()
+    query = db.query(Product).filter_by(tenant_id=tenant.id)
+    if not include_inactive:
+        query = query.filter(Product.is_active.is_(True))
+    prods = query.order_by(Product.sku.asc()).all()
     return [serialize_product(p) for p in prods]
 
 
@@ -150,3 +155,20 @@ def update_product(
     prod.updated_at = utcnow()
     db.commit()
     return serialize_product(prod)
+
+
+@router.delete("/{product_id}")
+def delete_product(
+    product_id: str,
+    ctx: tuple[User, Tenant] = Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    user, tenant = ctx
+    prod = archive_product_safe(db=db, tenant_id=tenant.id, user_id=user.id, product_id=product_id)
+    db.commit()
+    return {
+        "deleted": True,
+        "product_id": prod.id,
+        "archived_sku": prod.sku,
+        "is_active": False,
+    }

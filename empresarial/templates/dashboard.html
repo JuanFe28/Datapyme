@@ -531,8 +531,16 @@
               <button type="button" class="btn btn-ghost btn-quick-sale" 
                       data-prod-id="{{ prod.id }}" 
                       data-prod-price="{{ prod.sale_price }}" 
-                      title="Registrar venta inmediata de este producto">
+                      title="Registrar venta inmediata de este producto"
+                      style="margin-right: 4px;">
                 + Vender
+              </button>
+              <button type="button" class="btn btn-ghost btn-delete-product"
+                      data-prod-id="{{ prod.id }}"
+                      data-prod-name="{{ prod.name }}"
+                      title="Eliminar producto del catálogo activo"
+                      style="color: var(--status-danger-text);">
+                Eliminar
               </button>
             </td>
           </tr>
@@ -820,8 +828,16 @@
             </button>
             <button type="button" class="btn btn-secondary btn-quick-sale" 
                     data-prod-id="{{ prod.id }}" 
-                    data-prod-price="{{ prod.sale_price }}">
+                    data-prod-price="{{ prod.sale_price }}"
+                    style="margin-right: 4px;">
               Vender
+            </button>
+            <button type="button" class="btn btn-ghost btn-delete-product"
+                    data-prod-id="{{ prod.id }}"
+                    data-prod-name="{{ prod.name }}"
+                    title="Eliminar producto del catálogo activo"
+                    style="color: var(--status-danger-text);">
+              Eliminar
             </button>
           </td>
         </tr>
@@ -1391,14 +1407,49 @@
           </div>
         </div>
 
+        <details id="prod-bulk-calc-details" class="bulk-calc-accordion">
+          <summary>¿Vendes porciones de un envase o empaque (ej. por 1 ml o 1 g)? Calcular valor por 1 unidad</summary>
+          <p style="font-size: 11.5px; color: var(--ink-secondary); margin: 8px 0 10px; line-height: 1.45;">
+            Si compras un envase, frasco o empaque completo y lo vendes por partes, ingresa aquí sus datos para llenar automáticamente el costo y precio de <strong>1 <span id="prod-calc-unit-inline">und</span></strong>.
+          </p>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="form-group" style="margin-bottom: 8px;">
+              <label class="form-label" for="prod-calc-pack-qty" style="font-size: 11px;">Contenido total del envase (<span id="prod-calc-pack-unit">und</span>)</label>
+              <input type="number" id="prod-calc-pack-qty" class="form-input" min="0.001" step="0.001" placeholder="Ej: 100">
+            </div>
+            <div class="form-group" style="margin-bottom: 8px;">
+              <label class="form-label" for="prod-calc-pack-cost" style="font-size: 11px;">Costo total del envase (COP)</label>
+              <input type="number" id="prod-calc-pack-cost" class="form-input" min="0" step="1" placeholder="Ej: 200000">
+            </div>
+            <div class="form-group" style="margin-bottom: 8px;">
+              <label class="form-label" for="prod-calc-sale-amount" style="font-size: 11px;">Precio que cobras (COP)</label>
+              <input type="number" id="prod-calc-sale-amount" class="form-input" min="0" step="1" placeholder="Ej: 15000">
+            </div>
+            <div class="form-group" style="margin-bottom: 8px;">
+              <label class="form-label" for="prod-calc-sale-qty" style="font-size: 11px;">Por cada cuánto vendes (<span id="prod-calc-sale-unit">und</span>)</label>
+              <input type="number" id="prod-calc-sale-qty" class="form-input" min="0.001" step="0.001" value="1" placeholder="Ej: 3 o 100">
+            </div>
+          </div>
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink-secondary); margin: 4px 0 8px; cursor: pointer;">
+            <input type="checkbox" id="prod-calc-fill-stock" checked style="width: 15px; height: 15px;">
+            <span>Poner el contenido total del envase como Stock Inicial</span>
+          </label>
+          <div id="prod-calc-preview" style="font-size: 11.5px; color: var(--accent-primary); font-weight: 600; margin-bottom: 8px;"></div>
+          <button type="button" id="btn-prod-apply-calc" class="btn btn-secondary" style="font-size: 12px; min-height: 32px; padding: 4px 12px;">
+            Aplicar costo y precio por 1 <span id="prod-calc-btn-unit">und</span>
+          </button>
+        </details>
+
         <div id="prod-pricing-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
           <div class="form-group">
-            <label class="form-label" for="prod-cost">Costo de compra unitario (COP) *</label>
-            <input type="number" id="prod-cost" class="form-input" min="0" step="0.01" required placeholder="0">
+            <label class="form-label" id="prod-cost-label" for="prod-cost">Costo de compra por 1 und (COP) *</label>
+            <input type="number" id="prod-cost" class="form-input" min="0" step="0.01" required placeholder="Sin puntos, ej: 2000">
+            <div class="form-hint">Escribe sin puntos ni comas (ej: 2000).</div>
           </div>
           <div class="form-group">
-            <label class="form-label" id="prod-price-label" for="prod-price">Precio de venta al público (COP) *</label>
-            <input type="number" id="prod-price" class="form-input" min="0" step="0.01" required placeholder="0">
+            <label class="form-label" id="prod-price-label" for="prod-price">Precio de venta por 1 und (COP) *</label>
+            <input type="number" id="prod-price" class="form-input" min="0" step="0.01" required placeholder="Sin puntos, ej: 3500">
+            <div class="form-hint">Valor de venta de 1 <span id="prod-price-unit-hint">und</span>.</div>
           </div>
           <div class="form-group" style="grid-column: 1 / -1;">
             <label class="form-label" for="prod-vat-rate">IVA del producto *</label>
@@ -1419,14 +1470,19 @@
 
         <div id="prod-stock-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
           <div class="form-group">
-            <label class="form-label" for="prod-initial-stock">Stock Inicial *</label>
+            <label class="form-label" id="prod-initial-stock-label" for="prod-initial-stock">Stock Inicial (en und) *</label>
             <input type="number" id="prod-initial-stock" class="form-input" min="0" step="0.001" value="10" required>
           </div>
           <div class="form-group">
-            <label class="form-label" for="prod-min-stock">Stock Mínimo (Alerta) *</label>
+            <label class="form-label" id="prod-min-stock-label" for="prod-min-stock">Stock Mínimo (Alerta en und) *</label>
             <input type="number" id="prod-min-stock" class="form-input" min="0" step="0.001" value="2" required>
           </div>
         </div>
+
+        <div id="prod-valuation-preview" class="valuation-preview-box">
+          Valor invertido en bodega: <strong class="price-cell">$ 0</strong>
+        </div>
+        <div id="prod-unit-price-warning" class="valuation-warning-box" role="alert"></div>
       </div>
 
       <div class="drawer-footer">
@@ -1716,14 +1772,45 @@
           </div>
         </div>
 
+        <details id="edit-prod-bulk-calc-details" class="bulk-calc-accordion">
+          <summary>¿Vendes porciones de un envase o empaque (ej. por 1 ml o 1 g)? Calcular valor por 1 unidad</summary>
+          <p style="font-size: 11.5px; color: var(--ink-secondary); margin: 8px 0 10px; line-height: 1.45;">
+            Calcula automáticamente el costo y precio por <strong>1 <span id="edit-prod-calc-unit-inline">und</span></strong> a partir del envase o paquete completo.
+          </p>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="form-group" style="margin-bottom: 8px;">
+              <label class="form-label" for="edit-prod-calc-pack-qty" style="font-size: 11px;">Contenido total del envase (<span id="edit-prod-calc-pack-unit">und</span>)</label>
+              <input type="number" id="edit-prod-calc-pack-qty" class="form-input" min="0.001" step="0.001" placeholder="Ej: 100">
+            </div>
+            <div class="form-group" style="margin-bottom: 8px;">
+              <label class="form-label" for="edit-prod-calc-pack-cost" style="font-size: 11px;">Costo total del envase (COP)</label>
+              <input type="number" id="edit-prod-calc-pack-cost" class="form-input" min="0" step="1" placeholder="Ej: 200000">
+            </div>
+            <div class="form-group" style="margin-bottom: 8px;">
+              <label class="form-label" for="edit-prod-calc-sale-amount" style="font-size: 11px;">Precio que cobras (COP)</label>
+              <input type="number" id="edit-prod-calc-sale-amount" class="form-input" min="0" step="1" placeholder="Ej: 15000">
+            </div>
+            <div class="form-group" style="margin-bottom: 8px;">
+              <label class="form-label" for="edit-prod-calc-sale-qty" style="font-size: 11px;">Por cada cuánto vendes (<span id="edit-prod-calc-sale-unit">und</span>)</label>
+              <input type="number" id="edit-prod-calc-sale-qty" class="form-input" min="0.001" step="0.001" value="1" placeholder="Ej: 3 o 100">
+            </div>
+          </div>
+          <div id="edit-prod-calc-preview" style="font-size: 11.5px; color: var(--accent-primary); font-weight: 600; margin-bottom: 8px;"></div>
+          <button type="button" id="btn-edit-prod-apply-calc" class="btn btn-secondary" style="font-size: 12px; min-height: 32px; padding: 4px 12px;">
+            Aplicar costo y precio por 1 <span id="edit-prod-calc-btn-unit">und</span>
+          </button>
+        </details>
+
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
           <div class="form-group">
-            <label class="form-label" for="edit-prod-cost">Costo de compra unitario (COP) *</label>
+            <label class="form-label" id="edit-prod-cost-label" for="edit-prod-cost">Costo de compra por 1 und (COP) *</label>
             <input type="number" id="edit-prod-cost" class="form-input" min="0" step="0.01" required>
+            <div class="form-hint">Escribe sin puntos ni comas (ej: 2000).</div>
           </div>
           <div class="form-group">
-            <label class="form-label" id="edit-prod-price-label" for="edit-prod-price">Precio de venta al público (COP) *</label>
+            <label class="form-label" id="edit-prod-price-label" for="edit-prod-price">Precio de venta por 1 und (COP) *</label>
             <input type="number" id="edit-prod-price" class="form-input" min="0" step="0.01" required>
+            <div class="form-hint">Valor de venta de 1 <span id="edit-prod-price-unit-hint">und</span>.</div>
           </div>
           <div class="form-group" style="grid-column: 1 / -1;">
             <label class="form-label" for="edit-prod-vat-rate">IVA del producto *</label>
@@ -1764,44 +1851,52 @@
             <input type="text" id="edit-prod-stock-display" class="form-input" disabled style="background: var(--surface-subtle); color: var(--ink-secondary); font-weight: 600;">
           </div>
           <div class="form-group">
-            <label class="form-label" for="edit-prod-min-stock">Stock Mínimo (Alerta) *</label>
+            <label class="form-label" id="edit-prod-min-stock-label" for="edit-prod-min-stock">Stock Mínimo (Alerta en und) *</label>
             <input type="number" id="edit-prod-min-stock" class="form-input" min="0" step="0.001" required>
           </div>
         </div>
 
-        <!-- Ajuste Rápido de Stock Opcional -->
+        <div id="edit-prod-valuation-preview" class="valuation-preview-box">
+          Valor invertido en bodega: <strong class="price-cell">$ 0</strong>
+        </div>
+        <div id="edit-prod-unit-price-warning" class="valuation-warning-box" role="alert"></div>
+
+        <!-- Ajuste o Corrección de Stock Opcional -->
         <div style="margin-top: 14px; padding: 14px; background: var(--surface-subtle); border-radius: var(--radius-control); border: 1px solid rgba(15, 23, 42, 0.08);">
-          <div style="display: flex; align-items: center; justify-content: space-between;">
-            <label for="edit-stock-toggle" style="font-size: 13px; font-weight: 600; color: var(--ink-primary); cursor: pointer;">
-              ¿Registrar ajuste de existencias en Kardex?
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+            <label for="edit-stock-toggle" style="font-size: 13px; font-weight: 600; color: var(--ink-primary); cursor: pointer; margin-bottom: 0;">
+              Corregir o ajustar existencias en inventario (Kardex)
             </label>
-            <input type="checkbox" id="edit-stock-toggle" style="cursor: pointer; width: 16px; height: 16px;">
+            <input type="checkbox" id="edit-stock-toggle" style="cursor: pointer; width: 18px; height: 18px; flex-shrink: 0;">
           </div>
 
           <div id="edit-stock-adjustment-fields" style="display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(15, 23, 42, 0.08);">
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px;">
-              <div class="form-group">
-                <label class="form-label" for="edit-adj-type" style="font-size: 12px;">Motivo del Movimiento</label>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 8px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="edit-adj-type" style="font-size: 12px;">Tipo de Cambio</label>
                 <select id="edit-adj-type" class="form-input" style="font-size: 12px;">
+                  <option value="stock_correction" selected>Establecer stock real exacto (corregir)</option>
                   <option value="purchase_in">Compra a proveedor (+)</option>
-                  <option value="adjustment_in">Conteo físico / Aumento (+)</option>
-                  <option value="adjustment_out">Merma / Avería / Conteo (-)</option>
+                  <option value="adjustment_in">Aumento por conteo (+)</option>
+                  <option value="adjustment_out">Merma / Avería / Pérdida (-)</option>
                 </select>
               </div>
-              <div class="form-group">
-                <label class="form-label" for="edit-adj-qty" style="font-size: 12px;">Cantidad a Ajustar</label>
-                <input type="number" id="edit-adj-qty" class="form-input" min="0.001" step="0.001" placeholder="0" style="font-size: 12px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" id="edit-adj-qty-label" for="edit-adj-qty" style="font-size: 12px;">Nuevo stock real exacto</label>
+                <input type="number" id="edit-adj-qty" class="form-input" min="0" step="0.001" placeholder="0" style="font-size: 12px;">
               </div>
             </div>
+            <div id="edit-adj-preview" style="font-size: 11.5px; color: var(--ink-secondary); margin-bottom: 10px;"></div>
             <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" for="edit-adj-reason" style="font-size: 12px;">Nota / Justificación del Ajuste</label>
-              <input type="text" id="edit-adj-reason" class="form-input" placeholder="Ej: Factura compra proveedor o conteo mensual" style="font-size: 12px;">
+              <label class="form-label" for="edit-adj-reason" style="font-size: 12px;">Nota / Motivo (opcional)</label>
+              <input type="text" id="edit-adj-reason" class="form-input" placeholder="Ej: Corrección de cantidad o factura proveedor" style="font-size: 12px;">
             </div>
           </div>
         </div>
       </div>
 
       <div class="drawer-footer">
+        <button type="button" class="btn btn-ghost" id="btn-delete-edit-product" style="margin-right: auto; color: var(--status-danger-text);">Eliminar producto</button>
         <button type="button" class="btn btn-secondary" data-close-drawer="drawer-edit-product">Cancelar</button>
         <button type="submit" class="btn btn-primary" id="btn-submit-edit-product">Guardar Cambios</button>
       </div>

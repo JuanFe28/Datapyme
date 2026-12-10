@@ -66,7 +66,16 @@ function openDrawer(drawerId, { focus = true } = {}) {
     }
   }
   if (drawerId === 'drawer-product') {
+    ['prod-calc-pack-qty', 'prod-calc-pack-cost', 'prod-calc-sale-amount'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    const saleQtyEl = document.getElementById('prod-calc-sale-qty');
+    if (saleQtyEl) saleQtyEl.value = '1';
+    const calcDet = document.getElementById('prod-bulk-calc-details');
+    if (calcDet) calcDet.open = false;
     syncProductVatUi('prod');
+    syncProductUnitUi('prod');
   }
   if (focus) {
     drawerTriggers.set(backdrop, document.activeElement);
@@ -114,8 +123,44 @@ function escapeHtmlText(str) {
 
 function formatQtyValue(val) {
   const num = Number(val || 0);
-  if (Number.isNaN(num)) return '0';
-  return Number.isInteger(num) ? String(num) : num.toFixed(2);
+  if (!Number.isFinite(num)) return '0';
+  const rounded = Math.round(num * 1000) / 1000;
+  if (Object.is(rounded, -0)) return '0';
+  if (Number.isInteger(rounded)) return String(rounded);
+  return rounded.toFixed(3).replace(/\.?0+$/, '').replace('.', ',');
+}
+
+function formatQtyInputValue(val) {
+  const num = Number(val || 0);
+  if (!Number.isFinite(num)) return '0';
+  const rounded = Math.round(num * 1000) / 1000;
+  if (Object.is(rounded, -0)) return '0';
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(3).replace(/\.?0+$/, '');
+}
+
+function computePresentationPricing(quantity, targetLineTotal) {
+  const qtyMilli = scaledUnsigned(quantity, 3);
+  const targetNum = Number(targetLineTotal || 0);
+  if (qtyMilli <= 0n || !Number.isFinite(targetNum) || targetNum <= 0) {
+    return { unitPrice: 0, discount: 0 };
+  }
+  const targetCents = scaledUnsigned(targetNum.toFixed(2), 2);
+  const unitPriceCents = (targetCents * 1000n + qtyMilli - 1n) / qtyMilli;
+  const grossCents = (qtyMilli * unitPriceCents + 500n) / 1000n;
+  const discountCents = grossCents > targetCents ? grossCents - targetCents : 0n;
+  return {
+    unitPrice: Number(unitPriceCents) / 100,
+    discount: Number(discountCents) / 100,
+  };
+}
+
+function getQuickQuantitiesForUnit(unit) {
+  const u = String(unit || 'und').toLowerCase();
+  if (u === 'ml') return [1, 3, 5, 10];
+  if (u === 'g') return [50, 100, 250, 500];
+  if (u === 'kg' || u === 'l') return [0.5, 1, 2, 5];
+  if (u === 'galon') return [0.25, 0.5, 1, 2];
+  return [1, 2, 3, 5];
 }
 
 // 4. Estado del Carrito Multi-Producto y Seguridad de Sesión por Inactividad
@@ -417,11 +462,22 @@ document.addEventListener('DOMContentLoaded', () => {
     prodImgInput.addEventListener('change', handleProductImageSelection);
   }
   ['prod', 'edit-prod'].forEach((prefix) => {
-    document.getElementById(`${prefix}-price`)?.addEventListener('input', () => updateProductVatPreview(prefix));
+    document.getElementById(`${prefix}-unit`)?.addEventListener('change', () => syncProductUnitUi(prefix, { keepVat: true }));
+    document.getElementById(`${prefix}-cost`)?.addEventListener('input', () => updateProductValuationPreview(prefix));
+    document.getElementById(`${prefix}-price`)?.addEventListener('input', () => {
+      updateProductVatPreview(prefix);
+      updateProductValuationPreview(prefix);
+    });
+    document.getElementById(`${prefix}-initial-stock`)?.addEventListener('input', () => updateProductValuationPreview(prefix));
     document.getElementById(`${prefix}-vat-rate`)?.addEventListener('change', () => updateProductVatPreview(prefix));
     document.getElementById(`btn-${prefix}-extract-vat`)?.addEventListener('click', () => extractVatFromGrossPrice(prefix));
+    ['pack-qty', 'pack-cost', 'sale-amount', 'sale-qty'].forEach((field) => {
+      document.getElementById(`${prefix}-calc-${field}`)?.addEventListener('input', () => updateBulkCalculatorPreview(prefix));
+    });
+    document.getElementById(`btn-${prefix}-apply-calc`)?.addEventListener('click', () => applyBulkUnitCalculator(prefix));
   });
   syncProductVatUi('prod');
+  syncProductUnitUi('prod');
 
   // Inspección interactiva de archivo Excel/CSV
   const importFileInput = document.getElementById('import-file');
@@ -440,12 +496,20 @@ document.addEventListener('DOMContentLoaded', () => {
     sel.addEventListener('change', () => renderActiveMapperPreview());
   });
 
-  // Conectar botones de edición de producto (Editar)
+  // Conectar botones de edición de producto (Editar) y eliminación (Eliminar)
   document.querySelectorAll('.btn-edit-product').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       const prodId = btn.getAttribute('data-prod-id');
       if (prodId) openEditProductDrawer(prodId);
+    });
+  });
+  document.querySelectorAll('.btn-delete-product').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      const prodId = btn.getAttribute('data-prod-id');
+      const prodName = btn.getAttribute('data-prod-name') || 'este producto';
+      if (prodId) deleteProduct(prodId, prodName);
     });
   });
 
@@ -472,14 +536,36 @@ document.addEventListener('DOMContentLoaded', () => {
   const editImgFile = document.getElementById('edit-prod-image-file');
   if (editImgFile) editImgFile.addEventListener('change', handleEditProductImageSelection);
 
-  // Toggle de ajuste de stock en edición
+  // Toggle y tipo de ajuste/corrección de stock en edición
   const editStockToggle = document.getElementById('edit-stock-toggle');
   if (editStockToggle) {
     editStockToggle.addEventListener('change', () => {
       const adjFields = document.getElementById('edit-stock-adjustment-fields');
       if (adjFields) adjFields.style.display = editStockToggle.checked ? 'block' : 'none';
+      if (editStockToggle.checked) syncEditStockAdjustmentUi();
+      updateProductValuationPreview('edit-prod');
     });
   }
+  const editAdjType = document.getElementById('edit-adj-type');
+  if (editAdjType) {
+    editAdjType.addEventListener('change', () => {
+      const adjQty = document.getElementById('edit-adj-qty');
+      const disp = document.getElementById('edit-prod-stock-display');
+      if (adjQty && disp) {
+        if (editAdjType.value === 'stock_correction') {
+          adjQty.value = formatQtyInputValue(disp.dataset.currentStock || 0);
+        } else if (adjQty.value === formatQtyInputValue(disp.dataset.currentStock || 0)) {
+          adjQty.value = '';
+        }
+      }
+      syncEditStockAdjustmentUi();
+      updateProductValuationPreview('edit-prod');
+    });
+  }
+  document.getElementById('edit-adj-qty')?.addEventListener('input', () => {
+    syncEditStockAdjustmentUi();
+    updateProductValuationPreview('edit-prod');
+  });
 });
 
 // --- LÓGICA DE NAVEGACIÓN ENTRE MÓDULOS (MENÚ LATERAL Y BARRA MÓVIL) ---
@@ -941,7 +1027,10 @@ function initInventoryChart() {
           padding: 10,
           cornerRadius: 8,
           callbacks: {
-            label: (item) => ` ${item.dataset.label}: ${item.raw} und`,
+            label: (item) => {
+              const prodUnit = topProds[item.dataIndex]?.unit || 'und';
+              return ` ${item.dataset.label}: ${formatQtyValue(item.raw)} ${prodUnit}`;
+            },
           },
         },
       },
@@ -1122,6 +1211,7 @@ function renderCart() {
 
     // Miniatura visual del producto
     const selectedProd = prods.find((p) => p.id === line.product_id) || prods[0];
+    const unitName = selectedProd?.unit || 'und';
     const thumbWrap = document.createElement('div');
     thumbWrap.style.flexShrink = '0';
     function updateThumb(p) {
@@ -1154,46 +1244,7 @@ function renderCart() {
       select.appendChild(opt);
     });
 
-    select.addEventListener('change', (e) => {
-      cartLines[index].product_id = e.target.value;
-      const newProd = prods.find((p) => p.id === e.target.value);
-      updateThumb(newProd);
-      const selectedOpt = e.target.selectedOptions[0];
-      if (selectedOpt) {
-        cartLines[index].unit_price = parseFloat(selectedOpt.getAttribute('data-price')) || 0;
-        cartLines[index].max_stock = parseFloat(selectedOpt.getAttribute('data-stock')) || 0;
-      }
-      calculateCartTotals();
-    });
-
-    // 2. Input de Cantidad
-    const qtyWrap = document.createElement('div');
-    const qtyInput = document.createElement('input');
-    qtyInput.type = 'number';
-    qtyInput.min = '0.001';
-    qtyInput.step = '0.001';
-    qtyInput.className = 'form-input cart-quantity-input';
-    qtyInput.value = line.quantity || 1;
-    qtyInput.setAttribute('data-index', index);
-
-    qtyInput.addEventListener('input', (e) => {
-      const val = Number(e.target.value);
-      cartLines[index].quantity = Number.isFinite(val) && val > 0 ? val : 0;
-      calculateCartTotals();
-    });
-    qtyWrap.appendChild(qtyInput);
-
-    // 3. Subtotal de la línea
-    const subtotalDisplay = document.createElement('div');
-    subtotalDisplay.className = 'price-cell';
-    subtotalDisplay.style.fontSize = '13px';
-    subtotalDisplay.style.fontWeight = '600';
-    subtotalDisplay.style.textAlign = 'right';
-    subtotalDisplay.style.padding = '8px 0';
-    const lineTotal = lineAmounts(line.quantity, line.unit_price, 0).base;
-    subtotalDisplay.textContent = formatCOP(lineTotal);
-
-    // 4. Botón Quitar Línea
+    // Botón Quitar Línea
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'cart-btn-remove';
@@ -1211,11 +1262,170 @@ function renderCart() {
       });
     }
 
-    row.appendChild(thumbWrap);
-    row.appendChild(select);
-    row.appendChild(qtyWrap);
-    row.appendChild(subtotalDisplay);
-    row.appendChild(removeBtn);
+    const topRow = document.createElement('div');
+    topRow.className = 'cart-row-top';
+    topRow.appendChild(thumbWrap);
+    topRow.appendChild(select);
+    topRow.appendChild(removeBtn);
+
+    // 2. Cantidad + Unidad + Chips Rápidos
+    const qtyBox = document.createElement('div');
+    const qtyLabel = document.createElement('div');
+    qtyLabel.className = 'cart-field-label';
+    qtyLabel.textContent = `Cantidad a vender (${unitName})`;
+
+    const qtyInputGroup = document.createElement('div');
+    qtyInputGroup.className = 'cart-qty-input-group';
+
+    const qtyInput = document.createElement('input');
+    qtyInput.type = 'number';
+    qtyInput.min = '0.001';
+    qtyInput.step = '0.001';
+    qtyInput.className = 'form-input cart-quantity-input';
+    qtyInput.value = line.quantity || 1;
+    qtyInput.setAttribute('data-index', index);
+    qtyInput.setAttribute('aria-label', `Cantidad en ${unitName}`);
+
+    const unitBadge = document.createElement('span');
+    unitBadge.className = 'cart-unit-badge';
+    unitBadge.textContent = unitName;
+
+    qtyInputGroup.appendChild(qtyInput);
+    qtyInputGroup.appendChild(unitBadge);
+
+    const chipsBox = document.createElement('div');
+    chipsBox.className = 'cart-quick-chips';
+
+    const deltaNote = document.createElement('div');
+    deltaNote.className = 'cart-stock-delta-note';
+
+    qtyBox.appendChild(qtyLabel);
+    qtyBox.appendChild(qtyInputGroup);
+    qtyBox.appendChild(chipsBox);
+    qtyBox.appendChild(deltaNote);
+
+    // 3. Total editable de la línea (para precios por presentación / combos)
+    const priceBox = document.createElement('div');
+    const priceLabel = document.createElement('div');
+    priceLabel.className = 'cart-field-label';
+    priceLabel.textContent =
+      effectiveProductVatRate(selectedProd) > 0 ? 'Base línea sin IVA (COP)' : 'Total línea (COP)';
+
+    const totalInput = document.createElement('input');
+    totalInput.type = 'number';
+    totalInput.min = '0';
+    totalInput.step = '1';
+    totalInput.className = 'form-input cart-line-total-input';
+    totalInput.setAttribute('data-index', index);
+    totalInput.setAttribute('aria-label', 'Valor total de esta línea');
+
+    const unitRateHint = document.createElement('div');
+    unitRateHint.className = 'price-cell';
+    unitRateHint.style.fontSize = '11px';
+    unitRateHint.style.color = 'var(--ink-muted)';
+    unitRateHint.style.textAlign = 'right';
+    unitRateHint.style.marginTop = '4px';
+
+    const resetPriceBtn = document.createElement('button');
+    resetPriceBtn.type = 'button';
+    resetPriceBtn.className = 'cart-reset-price-btn';
+    resetPriceBtn.textContent = 'Usar precio base';
+    resetPriceBtn.style.display = line.custom_line_total != null ? 'inline-block' : 'none';
+
+    const initialTotalVal =
+      line.custom_line_total != null
+        ? Number(line.custom_line_total)
+        : lineAmounts(line.quantity, line.unit_price, 0).base;
+    totalInput.value = String(Math.round(initialTotalVal * 100) / 100);
+    unitRateHint.textContent = `${formatCOP(initialTotalVal)}`;
+
+    function rebuildChipsForProduct(prodObj) {
+      chipsBox.innerHTML = '';
+      const u = prodObj?.unit || 'und';
+      getQuickQuantitiesForUnit(u).forEach((q) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'cart-quick-chip';
+        if (Math.abs(Number(cartLines[index]?.quantity || 0) - q) < 0.0005) {
+          chip.classList?.add('active');
+        }
+        chip.textContent = `${formatQtyValue(q)} ${u}`;
+        chip.addEventListener('click', () => {
+          cartLines[index].quantity = q;
+          cartLines[index].custom_line_total = null;
+          qtyInput.value = String(q);
+          resetPriceBtn.style.display = 'none';
+          chipsBox.querySelectorAll?.('.cart-quick-chip')?.forEach((c) => c.classList?.remove('active'));
+          chip.classList?.add('active');
+          calculateCartTotals();
+        });
+        chipsBox.appendChild(chip);
+      });
+    }
+    rebuildChipsForProduct(selectedProd);
+
+    select.addEventListener('change', (e) => {
+      const newProd = prods.find((p) => p.id === e.target.value);
+      cartLines[index].product_id = e.target.value;
+      cartLines[index].custom_line_total = null;
+      if (newProd) {
+        cartLines[index].unit_price = parseFloat(newProd.sale_price) || 0;
+        cartLines[index].max_stock = parseFloat(newProd.stock_qty) || 0;
+        const u = newProd.unit || 'und';
+        unitBadge.textContent = u;
+        qtyLabel.textContent = `Cantidad a vender (${u})`;
+        priceLabel.textContent =
+          effectiveProductVatRate(newProd) > 0 ? 'Base línea sin IVA (COP)' : 'Total línea (COP)';
+      }
+      resetPriceBtn.style.display = 'none';
+      updateThumb(newProd);
+      rebuildChipsForProduct(newProd);
+      calculateCartTotals();
+    });
+
+    qtyInput.addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      cartLines[index].quantity = Number.isFinite(val) && val > 0 ? val : 0;
+      cartLines[index].custom_line_total = null;
+      resetPriceBtn.style.display = 'none';
+      chipsBox.querySelectorAll?.('.cart-quick-chip')?.forEach((c) => {
+        const chipVal = Number(String(c.textContent).split(' ')[0].replace(',', '.'));
+        c.classList?.toggle('active', Math.abs(cartLines[index].quantity - chipVal) < 0.0005);
+      });
+      calculateCartTotals();
+    });
+
+    totalInput.addEventListener('input', (e) => {
+      const raw = String(e.target.value ?? '').trim();
+      const val = Number(raw);
+      if (raw === '' || !Number.isFinite(val) || val < 0) {
+        cartLines[index].custom_line_total = null;
+        resetPriceBtn.style.display = 'none';
+      } else {
+        cartLines[index].custom_line_total = val;
+        resetPriceBtn.style.display = 'inline-block';
+      }
+      calculateCartTotals();
+    });
+
+    resetPriceBtn.addEventListener('click', () => {
+      cartLines[index].custom_line_total = null;
+      resetPriceBtn.style.display = 'none';
+      calculateCartTotals();
+    });
+
+    priceBox.appendChild(priceLabel);
+    priceBox.appendChild(totalInput);
+    priceBox.appendChild(unitRateHint);
+    priceBox.appendChild(resetPriceBtn);
+
+    const controlsRow = document.createElement('div');
+    controlsRow.className = 'cart-row-controls';
+    controlsRow.appendChild(qtyBox);
+    controlsRow.appendChild(priceBox);
+
+    row.appendChild(topRow);
+    row.appendChild(controlsRow);
     container.appendChild(row);
   });
 }
@@ -1232,6 +1442,8 @@ function addCartLine(defaultProdId = null) {
     product_id: targetProd.id,
     quantity: 1,
     unit_price: parseFloat(targetProd.sale_price) || 0,
+    discount: 0,
+    custom_line_total: null,
     max_stock: parseFloat(targetProd.stock_qty) || 0,
   });
 
@@ -1275,27 +1487,46 @@ function calculateCartTotals() {
 
   cartLines.forEach((line) => {
     const prod = prods.find((p) => p.id === line.product_id);
-    const price = prod ? parseFloat(prod.sale_price) || 0 : line.unit_price;
-    const stock = prod ? parseFloat(prod.stock_qty) || 0 : line.max_stock;
+    const basePrice = prod ? parseFloat(prod.sale_price) || 0 : line.unit_price || 0;
+    const stock = prod ? parseFloat(prod.stock_qty) || 0 : line.max_stock || 0;
     const qty = line.quantity || 0;
+    const unit = prod?.unit || 'und';
 
-    line.unit_price = price;
     line.max_stock = stock;
+
+    const hasCustomTotal =
+      line.custom_line_total !== null &&
+      line.custom_line_total !== undefined &&
+      Number.isFinite(Number(line.custom_line_total)) &&
+      Number(line.custom_line_total) >= 0;
+
+    if (hasCustomTotal && qty > 0) {
+      const pricing = computePresentationPricing(qty, line.custom_line_total);
+      line.unit_price = pricing.unitPrice;
+      line.discount = pricing.discount;
+    } else {
+      line.unit_price = basePrice;
+      line.discount = 0;
+    }
 
     const requested = (quantitiesByProduct.get(line.product_id) ?? 0n) + scaledUnsigned(qty, 3);
     quantitiesByProduct.set(line.product_id, requested);
     if (!prod) {
       stockErrorMsg = 'Selecciona un producto disponible para cada línea.';
     } else if (requested > scaledUnsigned(stock, 3)) {
-      stockErrorMsg = `La cantidad total de '${prod.name || prod.sku}' (${Number(requested) / 1000}) supera el stock disponible (${stock}).`;
+      stockErrorMsg = `La cantidad total de '${prod.name || prod.sku}' (${formatQtyValue(Number(requested) / 1000)} ${unit}) supera el stock disponible (${formatQtyValue(stock)} ${unit}).`;
     } else if (qty <= 0) {
       stockErrorMsg = 'Ingresa una cantidad mayor a cero (hasta tres decimales).';
     }
 
     const rate = effectiveProductVatRate(prod);
-    const amounts=lineAmounts(qty,price,rate);
-    grossSum += amounts.base;
-    vatTotal += amounts.vat;
+    const baseAfterDiscount = hasCustomTotal && qty > 0
+      ? Math.max(0, Number(line.custom_line_total))
+      : lineAmounts(qty, line.unit_price, rate).base;
+    const baseCents = scaledUnsigned(baseAfterDiscount.toFixed(2), 2);
+    const vatCents = (baseCents * scaledUnsigned(rate, 2) + 5000n) / 10000n;
+    grossSum += Number(baseCents) / 100;
+    vatTotal += Number(vatCents) / 100;
   });
 
   // Base e IVA por artículo; el servidor confirma los importes definitivos.
@@ -1331,13 +1562,45 @@ function calculateCartTotals() {
   const canSubmit = cartLines.length > 0 && !stockErrorMsg && !submittingSale;
   if (submitBtn) submitBtn.disabled = !canSubmit;
 
-  // Actualizar subtotales individuales de cada línea
+  // Actualizar subtotales y vista previa de stock de cada línea
   const rows = document.querySelectorAll('#sale-cart-items .cart-item-row');
   rows.forEach((row, idx) => {
-    if (cartLines[idx]) {
-      const lineTotal = lineAmounts(cartLines[idx].quantity, cartLines[idx].unit_price, 0).base;
-      const subtotalCol = row.querySelector('.price-cell');
-      if (subtotalCol) subtotalCol.textContent = formatCOP(lineTotal);
+    const line = cartLines[idx];
+    if (!line) return;
+    const prod = prods.find((p) => p.id === line.product_id);
+    const unit = prod?.unit || 'und';
+    const hasCustom =
+      line.custom_line_total !== null &&
+      line.custom_line_total !== undefined &&
+      Number.isFinite(Number(line.custom_line_total)) &&
+      Number(line.custom_line_total) >= 0;
+    const lineBase = hasCustom && line.quantity > 0
+      ? Number(line.custom_line_total)
+      : lineAmounts(line.quantity, line.unit_price, 0).base;
+
+    const totalInput = row.querySelector?.('.cart-line-total-input');
+    if (totalInput && !hasCustom && document.activeElement !== totalInput) {
+      totalInput.value = String(Math.round(lineBase * 100) / 100);
+    }
+
+    const subtotalCol = row.querySelector?.('.price-cell');
+    if (subtotalCol) {
+      const perUnitEff = line.quantity > 0 ? lineBase / line.quantity : line.unit_price;
+      subtotalCol.textContent = `${formatCOP(lineBase)} (${formatCOP(perUnitEff)} / ${unit})`;
+    }
+
+    const deltaNote = row.querySelector?.('.cart-stock-delta-note');
+    if (deltaNote) {
+      const remaining = (Number(prod?.stock_qty || 0) - Number(line.quantity || 0));
+      const over = remaining < -0.0005;
+      deltaNote.classList?.toggle('over-stock', over);
+      if (line.quantity > 0 && prod) {
+        deltaNote.textContent = over
+          ? `Faltan ${formatQtyValue(Math.abs(remaining))} ${unit} (stock actual: ${formatQtyValue(prod.stock_qty)} ${unit})`
+          : `Descontará ${formatQtyValue(line.quantity)} ${unit} (quedarán ${formatQtyValue(remaining)} ${unit})`;
+      } else {
+        deltaNote.textContent = '';
+      }
     }
   });
   return canSubmit;
@@ -1374,7 +1637,8 @@ async function handleSaleSubmit(e) {
   const itemsPayload = cartLines.map((it) => ({
     product_id: it.product_id,
     quantity: it.quantity,
-    unit_price: it.unit_price,
+    unit_price: Number(Number(it.unit_price || 0).toFixed(2)),
+    discount: Number(Number(it.discount || 0).toFixed(2)),
   }));
 
   let reloading = false;
@@ -2015,6 +2279,214 @@ function calculateEditProductMargin() {
 }
 window.calculateEditProductMargin = calculateEditProductMargin;
 
+function syncProductUnitUi(prefix, existingProd = null) {
+  const unitEl = document.getElementById(`${prefix}-unit`);
+  const unit = unitEl?.value || 'und';
+
+  const costLabel = document.getElementById(`${prefix}-cost-label`);
+  if (costLabel) costLabel.textContent = `Costo de compra por 1 ${unit} (COP) *`;
+
+  const priceHint = document.getElementById(`${prefix}-price-unit-hint`);
+  if (priceHint) priceHint.textContent = unit;
+
+  const initLabel = document.getElementById(`${prefix}-initial-stock-label`);
+  if (initLabel) initLabel.textContent = `Stock Inicial (en ${unit}) *`;
+
+  const minLabel = document.getElementById(`${prefix}-min-stock-label`);
+  if (minLabel) minLabel.textContent = `Stock Mínimo (Alerta en ${unit}) *`;
+
+  ['calc-unit-inline', 'calc-pack-unit', 'calc-sale-unit', 'calc-btn-unit'].forEach((suffix) => {
+    const el = document.getElementById(`${prefix}-${suffix}`);
+    if (el) el.textContent = unit;
+  });
+
+  const calcBox = document.getElementById(`${prefix}-bulk-calc-details`);
+  const isFractional = ['ml', 'g', 'kg', 'l', 'galon'].includes(unit);
+  if (calcBox) {
+    calcBox.classList?.toggle('highlighted', isFractional);
+  }
+
+  syncProductVatUi(prefix, existingProd);
+  updateBulkCalculatorPreview(prefix);
+  updateProductValuationPreview(prefix);
+}
+
+function updateBulkCalculatorPreview(prefix) {
+  const unit = document.getElementById(`${prefix}-unit`)?.value || 'und';
+  const packQty = parseFloat(document.getElementById(`${prefix}-calc-pack-qty`)?.value) || 0;
+  const packCost = parseFloat(document.getElementById(`${prefix}-calc-pack-cost`)?.value) || 0;
+  const saleAmt = parseFloat(document.getElementById(`${prefix}-calc-sale-amount`)?.value) || 0;
+  const saleQty = parseFloat(document.getElementById(`${prefix}-calc-sale-qty`)?.value) || 0;
+  const previewEl = document.getElementById(`${prefix}-calc-preview`);
+  if (!previewEl) return;
+
+  const parts = [];
+  if (packQty > 0 && packCost >= 0) {
+    const unitCost = packCost / packQty;
+    parts.push(`Costo por 1 ${unit}: ${formatCOP(Math.round(unitCost * 100) / 100)}`);
+  }
+  if (saleQty > 0 && saleAmt > 0) {
+    const unitPrice = saleAmt / saleQty;
+    parts.push(`Precio por 1 ${unit}: ${formatCOP(Math.round(unitPrice * 100) / 100)}`);
+  }
+  previewEl.textContent = parts.join('  |  ');
+}
+
+function applyBulkUnitCalculator(prefix) {
+  const unit = document.getElementById(`${prefix}-unit`)?.value || 'und';
+  const packQty = parseFloat(document.getElementById(`${prefix}-calc-pack-qty`)?.value) || 0;
+  const packCost = parseFloat(document.getElementById(`${prefix}-calc-pack-cost`)?.value);
+  const saleAmt = parseFloat(document.getElementById(`${prefix}-calc-sale-amount`)?.value);
+  const saleQty = parseFloat(document.getElementById(`${prefix}-calc-sale-qty`)?.value) || 1;
+  const costInput = document.getElementById(`${prefix}-cost`);
+  const priceInput = document.getElementById(`${prefix}-price`);
+  const initStockInput = document.getElementById(`${prefix}-initial-stock`);
+  const fillStockCheck = document.getElementById(`${prefix}-calc-fill-stock`);
+
+  let applied = false;
+  if (packQty > 0 && Number.isFinite(packCost) && packCost >= 0 && costInput) {
+    costInput.value = String(Math.round((packCost / packQty) * 100) / 100);
+    applied = true;
+    if (fillStockCheck?.checked && initStockInput) {
+      initStockInput.value = formatQtyInputValue(packQty);
+    }
+  }
+  if (saleQty > 0 && Number.isFinite(saleAmt) && saleAmt > 0 && priceInput) {
+    priceInput.value = String(Math.round((saleAmt / saleQty) * 100) / 100);
+    applied = true;
+  }
+
+  if (!applied) {
+    showToast('Ingresa el contenido del envase o el precio de venta para calcular.', 'error');
+    return;
+  }
+  if (prefix === 'edit-prod') calculateEditProductMargin();
+  updateProductVatPreview(prefix);
+  updateProductValuationPreview(prefix);
+  showToast(`Valores por 1 ${unit} aplicados.`, 'success');
+}
+
+function updateProductValuationPreview(prefix) {
+  const unit = document.getElementById(`${prefix}-unit`)?.value || 'und';
+  const cost = parseFloat(document.getElementById(`${prefix}-cost`)?.value) || 0;
+  const price = parseFloat(document.getElementById(`${prefix}-price`)?.value) || 0;
+
+  let stock = 0;
+  if (prefix === 'prod') {
+    stock = parseFloat(document.getElementById('prod-initial-stock')?.value) || 0;
+  } else {
+    const toggle = document.getElementById('edit-stock-toggle');
+    const adjType = document.getElementById('edit-adj-type')?.value;
+    const adjQty = parseFloat(document.getElementById('edit-adj-qty')?.value);
+    const disp = document.getElementById('edit-prod-stock-display');
+    const current = parseFloat(disp?.dataset?.currentStock || '0') || 0;
+    stock = current;
+    if (toggle?.checked && Number.isFinite(adjQty)) {
+      if (adjType === 'stock_correction' && adjQty >= 0) stock = adjQty;
+      else if ((adjType === 'purchase_in' || adjType === 'adjustment_in') && adjQty > 0) stock = current + adjQty;
+      else if (adjType === 'adjustment_out' && adjQty > 0) stock = Math.max(0, current - adjQty);
+    }
+  }
+
+  const valBox = document.getElementById(`${prefix}-valuation-preview`);
+  if (valBox) {
+    const totalCostVal = Math.round(stock * cost * 100) / 100;
+    const totalSaleVal = Math.round(stock * price * 100) / 100;
+    valBox.innerHTML = `Valor actual en bodega (${escapeHtmlText(formatQtyValue(stock))} ${escapeHtmlText(unit)} al costo): <strong class="price-cell">${escapeHtmlText(formatCOP(totalCostVal))}</strong> · A precio venta: <strong class="price-cell">${escapeHtmlText(formatCOP(totalSaleVal))}</strong>`;
+  }
+
+  const warnBox = document.getElementById(`${prefix}-unit-price-warning`);
+  if (warnBox) {
+    const isSmallUnit = unit === 'ml' || unit === 'g';
+    const suspicious = isSmallUnit && (cost >= 50000 || price >= 50000);
+    if (suspicious) {
+      const sampleTotal = Math.round(Math.max(stock, 1) * cost * 100) / 100;
+      warnBox.style.display = 'block';
+      warnBox.textContent = `Atención: ingresaste un valor muy alto por cada 1 ${unit} (en inventario sumaría ${formatCOP(sampleTotal)}). Si ese es el precio del envase o paquete completo, usa la calculadora de arriba para dividirlo entre el contenido total.`;
+    } else {
+      warnBox.style.display = 'none';
+      warnBox.textContent = '';
+    }
+  }
+}
+
+function syncEditStockAdjustmentUi() {
+  const disp = document.getElementById('edit-prod-stock-display');
+  const typeSel = document.getElementById('edit-adj-type');
+  const qtyLabel = document.getElementById('edit-adj-qty-label');
+  const qtyInput = document.getElementById('edit-adj-qty');
+  const preview = document.getElementById('edit-adj-preview');
+  const unit = disp?.dataset?.unit || document.getElementById('edit-prod-unit')?.value || 'und';
+  const currentStock = parseFloat(disp?.dataset?.currentStock || '0') || 0;
+  const type = typeSel?.value || 'stock_correction';
+
+  if (qtyLabel && qtyInput) {
+    if (type === 'stock_correction') {
+      qtyLabel.textContent = `Nuevo stock real exacto (${unit})`;
+      qtyInput.min = '0';
+    } else {
+      qtyLabel.textContent = `Cantidad a ajustar (${unit})`;
+      qtyInput.min = '0.001';
+    }
+  }
+
+  if (preview && qtyInput) {
+    const raw = String(qtyInput.value ?? '').trim();
+    const val = Number(raw);
+    if (raw === '' || !Number.isFinite(val)) {
+      preview.textContent = `Stock actual: ${formatQtyValue(currentStock)} ${unit}.`;
+      return;
+    }
+    if (type === 'stock_correction') {
+      const diff = Math.round((val - currentStock) * 1000) / 1000;
+      if (val < 0) {
+        preview.textContent = 'El stock exacto no puede ser negativo.';
+      } else if (Math.abs(diff) < 0.0005) {
+        preview.textContent = `Se mantendrá en ${formatQtyValue(currentStock)} ${unit} (sin cambios).`;
+      } else {
+        const sign = diff > 0 ? `+${formatQtyValue(diff)}` : `-${formatQtyValue(Math.abs(diff))}`;
+        preview.textContent = `Cambiará de ${formatQtyValue(currentStock)} ${unit} a ${formatQtyValue(val)} ${unit} (${sign} ${unit} en Kardex).`;
+      }
+    } else if (type === 'adjustment_out') {
+      const nextStock = Math.round((currentStock - val) * 1000) / 1000;
+      preview.textContent =
+        nextStock < 0
+          ? `No puedes restar ${formatQtyValue(val)} ${unit} porque solo hay ${formatQtyValue(currentStock)} ${unit}.`
+          : `Quedará en ${formatQtyValue(nextStock)} ${unit} (se registrará merma/salida en Kardex).`;
+    } else {
+      const nextStock = Math.round((currentStock + val) * 1000) / 1000;
+      preview.textContent = `Quedará en ${formatQtyValue(nextStock)} ${unit} (entrada en Kardex).`;
+    }
+  }
+}
+
+async function deleteProduct(productId, productName = 'este producto') {
+  if (
+    !confirm(
+      `¿Eliminar "${productName}" del catálogo activo? Desaparecerá de tu inventario, alertas y carrito. Si ya tuvo ventas, sus comprobantes históricos se conservarán intactos.`
+    )
+  ) {
+    return;
+  }
+  try {
+    const resp = await fetch(`${ROOT_PATH}/api/products/${productId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (resp.ok) {
+      showToast('Producto eliminado del catálogo activo.', 'success');
+      closeDrawer('drawer-edit-product');
+      setTimeout(() => location.reload(), 600);
+    } else {
+      const err = await resp.json();
+      showToast(err.detail || 'No se pudo eliminar el producto.', 'error');
+    }
+  } catch (_) {
+    showToast('Error de conexión al eliminar el producto.', 'error');
+  }
+}
+window.deleteProduct = deleteProduct;
+
 function openEditProductDrawer(productId) {
   const prod = (dashboardData.products || []).find((p) => p.id === productId);
   if (!prod) {
@@ -2044,8 +2516,12 @@ function openEditProductDrawer(productId) {
     const normVat = String(Math.round(Number(prod.vat_rate) || 0));
     vatEl.value = ['0', '5', '19'].includes(normVat) ? normVat : '0';
   }
-  syncProductVatUi('edit-prod', prod);
-  document.getElementById('edit-prod-stock-display').value = `${prod.stock_qty || 0} ${prod.unit || 'und'}`;
+  const stockDisp = document.getElementById('edit-prod-stock-display');
+  if (stockDisp) {
+    stockDisp.value = `${formatQtyValue(prod.stock_qty)} ${prod.unit || 'und'}`;
+    stockDisp.dataset.currentStock = String(parseFloat(prod.stock_qty) || 0);
+    stockDisp.dataset.unit = prod.unit || 'und';
+  }
   document.getElementById('edit-prod-min-stock').value = parseFloat(prod.min_stock) || 0;
   document.getElementById('edit-prod-image-url').value = prod.image_url || '';
 
@@ -2068,11 +2544,28 @@ function openEditProductDrawer(productId) {
   if (toggle) toggle.checked = false;
   const adjFields = document.getElementById('edit-stock-adjustment-fields');
   if (adjFields) adjFields.style.display = 'none';
+  const adjType = document.getElementById('edit-adj-type');
+  if (adjType) adjType.value = 'stock_correction';
   const adjQty = document.getElementById('edit-adj-qty');
-  if (adjQty) adjQty.value = '';
+  if (adjQty) adjQty.value = formatQtyInputValue(prod.stock_qty);
   const adjReason = document.getElementById('edit-adj-reason');
   if (adjReason) adjReason.value = '';
+  ['edit-prod-calc-pack-qty', 'edit-prod-calc-pack-cost', 'edit-prod-calc-sale-amount'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const editSaleQtyEl = document.getElementById('edit-prod-calc-sale-qty');
+  if (editSaleQtyEl) editSaleQtyEl.value = '1';
+  const editCalcDet = document.getElementById('edit-prod-bulk-calc-details');
+  if (editCalcDet) editCalcDet.open = false;
 
+  const delBtn = document.getElementById('btn-delete-edit-product');
+  if (delBtn) {
+    delBtn.onclick = () => deleteProduct(prod.id, prod.name || prod.sku || 'este producto');
+  }
+
+  syncProductUnitUi('edit-prod', prod);
+  syncEditStockAdjustmentUi();
   calculateEditProductMargin();
   openDrawer('drawer-edit-product');
 }
@@ -2153,17 +2646,40 @@ async function handleEditProductSubmit(e) {
     const updatedProd = await resp.json();
 
     const adjustToggle = document.getElementById('edit-stock-toggle');
-    const adjQtyVal = parseFloat(document.getElementById('edit-adj-qty')?.value);
-    if (adjustToggle && adjustToggle.checked && adjQtyVal > 0) {
-      const adjType = document.getElementById('edit-adj-type').value;
-      const adjReason = document.getElementById('edit-adj-reason')?.value || 'Ajuste manual desde edición de producto';
-      const movPayload = {
-        product_id: prodId,
-        movement_type: adjType,
-        quantity: adjQtyVal,
-        unit_cost: payload.cost_price,
-        reason: adjReason,
-      };
+    const adjType = document.getElementById('edit-adj-type')?.value || 'stock_correction';
+    const adjRaw = String(document.getElementById('edit-adj-qty')?.value ?? '').trim();
+    const adjQtyVal = Number(adjRaw);
+    const currentStock = parseFloat(document.getElementById('edit-prod-stock-display')?.dataset?.currentStock || '0') || 0;
+    const adjReason = document.getElementById('edit-adj-reason')?.value || (adjType === 'stock_correction' ? 'Corrección directa de existencias' : 'Ajuste manual desde edición de producto');
+
+    let movPayload = null;
+    if (adjustToggle && adjustToggle.checked && adjRaw !== '' && Number.isFinite(adjQtyVal)) {
+      if (adjType === 'stock_correction') {
+        if (adjQtyVal < 0) {
+          showToast('Datos del producto guardados. El stock exacto no puede ser negativo.', 'error');
+          return;
+        }
+        if (Math.abs(adjQtyVal - currentStock) > 0.0005) {
+          movPayload = {
+            product_id: prodId,
+            movement_type: 'stock_correction',
+            target_stock: adjQtyVal,
+            unit_cost: payload.cost_price,
+            reason: adjReason,
+          };
+        }
+      } else if (adjQtyVal > 0) {
+        movPayload = {
+          product_id: prodId,
+          movement_type: adjType,
+          quantity: adjQtyVal,
+          unit_cost: payload.cost_price,
+          reason: adjReason,
+        };
+      }
+    }
+
+    if (movPayload) {
       const movementResponse = await fetch(`${ROOT_PATH}/api/inventory/movements`, {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -2272,7 +2788,7 @@ async function openSaleDetailDrawer(saleId) {
             </div>
           </div>
         </td>
-        <td style="text-align: center; font-weight: 600;">${item.quantity} ${prodUnit}</td>
+        <td style="text-align: center; font-weight: 600;">${formatQtyValue(item.quantity)} ${prodUnit}</td>
         <td class="price-cell" style="text-align: right;">${formatCOP(item.unit_price)}</td>
         <td class="price-cell" style="text-align: right; color: var(--ink-muted);">${formatCOP(item.unit_cost_snapshot)}</td>
         <td class="price-cell" style="text-align: right; font-weight: 600;">${formatCOP(item.line_total)}</td>
@@ -2348,11 +2864,12 @@ function syncProductVatUi(prefix, existingProd = null) {
   const vatEl = document.getElementById(`${prefix}-vat-rate`);
   const noticeEl = document.getElementById(`${prefix}-vat-company-notice`);
 
+  const unit = document.getElementById(`${prefix}-unit`)?.value || 'und';
   if (priceLabel) {
     priceLabel.textContent =
       taxStatus === 'responsible'
-        ? 'Precio de venta base sin IVA (COP) *'
-        : 'Precio de venta al público (COP) *';
+        ? `Precio base sin IVA por 1 ${unit} (COP) *`
+        : `Precio de venta por 1 ${unit} (COP) *`;
   }
   if (vatEl) {
     if (taxStatus === 'not_responsible') {

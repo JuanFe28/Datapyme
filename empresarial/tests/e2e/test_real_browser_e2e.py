@@ -282,10 +282,10 @@ def test_05_multi_product_cart_in_sale_drawer(page: Page):
     page.wait_for_load_state("networkidle")
 
     # Si el comercio parte pendiente de IVA en una BD existente, confirmar condición primero
-    if page.locator("text=Pendiente de confirmar").count() > 0:
-        page.locator("a", has_text="Editar condición de IVA").click()
+    if page.locator("text=Pendiente de confirmar").first.is_visible():
+        page.locator("a", has_text="Configurar o cambiar IVA").click()
         expect(page.locator("#company-tax-form")).to_be_visible()
-        page.locator("#company-tax-status").select_option("responsible")
+        page.locator("#company-tax-status").select_option("responsible_partial")
         page.locator("#company-tax-reason").fill(
             "Configuración responsable confirmada para prueba E2E de venta"
         )
@@ -575,3 +575,86 @@ def test_10_spotlight_tour_and_cash_simulator(page: Page):
     page.locator("#btn-tour-keep-training").click()
     page.wait_for_load_state("networkidle")
     expect(page.locator(".dp-spotlight-popover")).to_have_count(0)
+
+
+def test_11_fractional_unit_calculator_exact_stock_sale_and_delete_product(page: Page):
+    """Verifica formato limpio (1 ml), calculadora de envase, edición directa de stock, venta 3 ml con total propio y eliminación."""
+    page.context.clear_cookies()
+    page.goto(f"{BASE_URL}/login?modo=auditor")
+    page.locator(".login-demo-pill", has_text="Ferretería Cabecera").click()
+    page.locator(".login-btn-submit").click()
+    page.wait_for_url("**/dashboard")
+    page.wait_for_load_state("networkidle")
+
+    # 1. Crear producto en ml usando la calculadora de envase (100 ml a $200.000, venta $15.000 por cada 3 ml -> $2.000 y $5.000/ml)
+    page.locator("[data-open-drawer='drawer-product']").first.click()
+    expect(page.locator("#drawer-product")).to_have_class(re.compile(r"open"))
+
+    page.fill("#prod-sku", "ML-TEST-01")
+    page.fill("#prod-name", "Esencia Fraccionada E2E")
+    page.select_option("#prod-unit", "ml")
+    expect(page.locator("#prod-cost-label")).to_contain_text("por 1 ml")
+
+    page.locator("#prod-bulk-calc-details summary").click()
+    page.fill("#prod-calc-pack-qty", "100")
+    page.fill("#prod-calc-pack-cost", "200000")
+    page.fill("#prod-calc-sale-amount", "15000")
+    page.fill("#prod-calc-sale-qty", "3")
+    page.locator("#btn-prod-apply-calc").click()
+
+    expect(page.locator("#prod-cost")).to_have_value("2000")
+    expect(page.locator("#prod-price")).to_have_value("5000")
+
+    # Probar stock inicial 1 ml para validar que luego NO aparezca como "1.000 ml"
+    page.fill("#prod-initial-stock", "1")
+    page.fill("#prod-min-stock", "15")
+    with page.expect_navigation(timeout=15000):
+        page.locator("#btn-submit-product").click()
+    page.wait_for_load_state("networkidle")
+
+    # 2. Abrir Editar del producto recién creado y verificar "1 ml" (nunca "1.000 ml") + corregir stock exacto a 100 ml
+    row = page.locator("#table-view-inventory tbody tr", has_text="ML-TEST-01")
+    expect(row).to_be_visible()
+    expect(row).to_contain_text("1 ml")
+    expect(row).not_to_contain_text("1.000 ml")
+
+    row.locator(".btn-edit-product").click()
+    expect(page.locator("#drawer-edit-product")).to_have_class(re.compile(r"open"))
+    expect(page.locator("#edit-prod-stock-display")).to_have_value("1 ml")
+
+    page.check("#edit-stock-toggle")
+    expect(page.locator("#edit-adj-type")).to_have_value("stock_correction")
+    page.fill("#edit-adj-qty", "100")
+    expect(page.locator("#edit-adj-preview")).to_contain_text("Cambiará de 1 ml a 100 ml")
+    with page.expect_navigation(timeout=15000):
+        page.locator("#btn-submit-edit-product").click()
+    page.wait_for_load_state("networkidle")
+
+    # 3. Venta rápida con chip de 3 ml y total personalizado por presentación ($ 18.000) -> descuenta a 97 ml
+    row = page.locator("#table-view-inventory tbody tr", has_text="ML-TEST-01")
+    expect(row).to_contain_text("100 ml")
+    row.locator(".btn-quick-sale").click()
+    expect(page.locator("#drawer-sale")).to_have_class(re.compile(r"open"))
+
+    first_cart_row = page.locator("#sale-cart-items .cart-item-row").first
+    first_cart_row.locator(".cart-quick-chip", has_text="3 ml").click()
+    expect(first_cart_row.locator("input.cart-quantity-input")).to_have_value("3")
+    expect(first_cart_row.locator(".cart-stock-delta-note")).to_contain_text(
+        "Descontará 3 ml (quedarán 97 ml)"
+    )
+
+    first_cart_row.locator("input.cart-line-total-input").fill("18000")
+    expect(page.locator("#sale-subtotal-display")).to_contain_text("18.000")
+    with page.expect_navigation(timeout=15000):
+        page.locator("#btn-submit-sale").click()
+    page.wait_for_load_state("networkidle")
+
+    # 4. Verificar stock restante exacto = 97 ml y eliminar producto desde Editar
+    row = page.locator("#table-view-inventory tbody tr", has_text="ML-TEST-01")
+    expect(row).to_contain_text("97 ml")
+    row.locator(".btn-edit-product").click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_navigation(timeout=15000):
+        page.locator("#btn-delete-edit-product").click()
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("#table-view-inventory tbody tr", has_text="ML-TEST-01")).to_have_count(0)

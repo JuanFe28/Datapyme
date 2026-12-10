@@ -290,6 +290,79 @@ def record_inventory_movement(
     return prod, mov
 
 
+def set_product_exact_stock(
+    db: Session,
+    tenant_id: str,
+    user_id: str,
+    product_id: str,
+    target_stock: Decimal,
+    reason: str,
+    unit_cost: Decimal | None = None,
+) -> tuple[Product, InventoryMovement | None]:
+    """Ajusta el stock al valor exacto generando un movimiento `stock_correction` en Kardex."""
+    db.query(Tenant).filter_by(id=tenant_id).with_for_update().one()
+    prod = db.query(Product).filter_by(tenant_id=tenant_id, id=product_id).with_for_update().first()
+    if not prod or not prod.is_active:
+        raise HTTPException(status_code=404, detail="Producto no encontrado.")
+    if not target_stock.is_finite() or target_stock < Decimal(0):
+        raise HTTPException(
+            status_code=422, detail="El stock real exacto debe ser mayor o igual a cero."
+        )
+    if unit_cost is not None and (not unit_cost.is_finite() or unit_cost < 0):
+        raise HTTPException(status_code=422, detail="Costo inválido.")
+
+    target_q = target_stock.quantize(THREE_PLACES)
+    old_stock = Decimal(str(prod.stock_qty)).quantize(THREE_PLACES)
+    delta = (target_q - old_stock).quantize(THREE_PLACES)
+    if delta == Decimal("0.000"):
+        return prod, None
+
+    min_s = Decimal(str(prod.min_stock)).quantize(THREE_PLACES)
+    was_at_risk = old_stock <= min_s
+    now_at_risk = target_q <= min_s
+    if not prod.is_training_data and not was_at_risk and now_at_risk:
+        db.add(UsageEvent(tenant_id=tenant_id, event_type="stock_alert_raised"))
+    elif not prod.is_training_data and was_at_risk and not now_at_risk:
+        db.add(UsageEvent(tenant_id=tenant_id, event_type="stock_alert_resolved"))
+
+    prod.stock_qty = target_q
+    prod.updated_at = utcnow()
+    mov = InventoryMovement(
+        tenant_id=tenant_id,
+        product_id=prod.id,
+        movement_type="stock_correction",
+        quantity=delta,
+        unit_cost=unit_cost if unit_cost is not None else prod.cost_price,
+        reason=sanitize_cell_text(reason or "Corrección directa de existencias", 180),
+        is_training_data=prod.is_training_data,
+        created_by=user_id,
+    )
+    db.add(mov)
+    return prod, mov
+
+
+def archive_product_safe(
+    db: Session,
+    tenant_id: str,
+    user_id: str,
+    product_id: str,
+) -> Product:
+    """Desactiva un producto y libera su SKU preservando la inmutabilidad del Kardex."""
+    db.query(Tenant).filter_by(id=tenant_id).with_for_update().one()
+    prod = db.query(Product).filter_by(tenant_id=tenant_id, id=product_id).with_for_update().first()
+    if not prod or not prod.is_active:
+        raise HTTPException(status_code=404, detail="Producto no encontrado.")
+
+    suffix = f"__DEL_{prod.id[:8]}"
+    archived_sku = f"{prod.sku[: 64 - len(suffix)]}{suffix}"
+    prod.is_active = False
+    prod.sku = archived_sku
+    prod.updated_at = utcnow()
+    db.add(UsageEvent(tenant_id=tenant_id, event_type="product_archived"))
+    db.flush()
+    return prod
+
+
 def create_sale_atomic(
     db: Session,
     tenant_id: str,
@@ -540,6 +613,7 @@ __all__ = [
     "MAX_UPLOAD_ROWS",
     "THREE_PLACES",
     "TWO_PLACES",
+    "archive_product_safe",
     "classify_inventory_alerts",
     "create_product_with_initial_stock",
     "create_sale_atomic",
@@ -551,5 +625,6 @@ __all__ = [
     "record_inventory_movement",
     "sanitize_cell_text",
     "serialize_product",
+    "set_product_exact_stock",
     "void_sale_atomic",
 ]

@@ -133,3 +133,54 @@ test('cart rejects the combined quantity of repeated products and sends a sale o
   assert.equal(requestCount, 1);
   assert.equal(reloadTimers.length, 1);
 });
+
+test('formatQtyValue never renders integers like 1.000 and computePresentationPricing balances cents', () => {
+  const ctx = vm.createContext({
+    Intl,
+    window: { location: { pathname: '/dashboard' } },
+    document: { addEventListener() {}, getElementById() { return null; } },
+  });
+  vm.runInContext(script, ctx);
+
+  assert.equal(vm.runInContext("formatQtyValue('1.000')", ctx), '1');
+  assert.equal(vm.runInContext("formatQtyValue('100.000')", ctx), '100');
+  assert.equal(vm.runInContext("formatQtyValue('2.500')", ctx), '2,5');
+  assert.equal(vm.runInContext("formatQtyValue('0.125')", ctx), '0,125');
+  assert.equal(vm.runInContext("formatQtyValue('0.000')", ctx), '0');
+
+  const exactDiv = vm.runInContext('computePresentationPricing(3, 15000)', ctx);
+  assert.equal(exactDiv.unitPrice, 5000);
+  assert.equal(exactDiv.discount, 0);
+
+  const nonExact = vm.runInContext('computePresentationPricing(3, 10000)', ctx);
+  assert.equal(nonExact.unitPrice, 3333.34);
+  assert.equal(nonExact.discount, 0.02);
+  assert.equal(Math.round((3 * nonExact.unitPrice - nonExact.discount) * 100), 1000000);
+});
+
+test('cart custom presentation line total overrides base price and computes exact totals', () => {
+  const elements = new Map([
+    ['sale-subtotal-display', { textContent: '' }],
+    ['sale-vat-display', { textContent: '' }],
+    ['sale-total-display', { textContent: '' }],
+    ['btn-submit-sale', { disabled: false }],
+  ]);
+  const ctx = vm.createContext({
+    Intl,
+    window: { location: { pathname: '/dashboard' } },
+    document: { addEventListener() {}, getElementById: (id) => elements.get(id), querySelectorAll: () => [] },
+  });
+  vm.runInContext(script, ctx);
+  vm.runInContext(`
+    dashboardData = {
+      company_tax: { status: 'not_responsible' },
+      products: [{ id: 'perf', sku: 'P-1', name: 'Esencia', unit: 'ml', sale_price: '3500', vat_rate: '0', stock_qty: '100.000' }]
+    };
+    cartLines = [{ product_id: 'perf', quantity: 3, unit_price: 3500, discount: 0, custom_line_total: 15000, max_stock: 100 }];
+    calculateCartTotals();
+  `, ctx);
+  assert.equal(elements.get('sale-subtotal-display').textContent.replace(/\D/g, ''), '15000');
+  assert.equal(elements.get('sale-total-display').textContent.replace(/\D/g, ''), '15000');
+  assert.equal(vm.runInContext('cartLines[0].unit_price', ctx), 5000);
+  assert.equal(vm.runInContext('cartLines[0].discount', ctx), 0);
+});

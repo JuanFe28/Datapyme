@@ -79,8 +79,15 @@ class ProductUpdateRequest(BaseModel):
 
 class InventoryMovementRequest(BaseModel):
     product_id: str
-    movement_type: Literal["purchase_in", "return_in", "adjustment_in", "adjustment_out"]
-    quantity: str | float | int
+    movement_type: Literal[
+        "purchase_in",
+        "return_in",
+        "adjustment_in",
+        "adjustment_out",
+        "stock_correction",
+    ]
+    quantity: str | float | int | None = None
+    target_stock: str | float | int | None = None
     unit_cost: str | float | int | None = None
     reason: str
 
