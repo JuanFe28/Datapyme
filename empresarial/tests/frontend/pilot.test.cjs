@@ -317,3 +317,95 @@ test('initInventoryChart builds horizontal chart with real product names and ren
   assert.equal(hiddenList.children[0].children[0].checked, true);
   assert.equal(hiddenList.children[1].children[0].checked, false);
 });
+
+test('getSaleCatalogSortedBySku, live search, selectProductIntoCart and optional cash change work together', () => {
+  const mkNode = (tag) => ({
+    tagName: tag,
+    className: '',
+    value: '',
+    style: {},
+    children: [],
+    appendChild(c) {
+      this.children.push(c);
+    },
+    setAttribute() {},
+    addEventListener() {},
+  });
+  const searchResults = mkNode('div');
+  const cashBox = mkNode('div');
+  const cashDisplay = mkNode('div');
+  const cashTendered = { value: '' };
+  const paymentSel = { value: 'cash' };
+  const cartBox = mkNode('div');
+  const elems = new Map([
+    ['sale-cart-items', cartBox],
+    ['sale-search-results', searchResults],
+    ['sale-cash-change-box', cashBox],
+    ['sale-cash-change-display', cashDisplay],
+    ['sale-cash-tendered', cashTendered],
+    ['sale-payment', paymentSel],
+  ]);
+  let lastToast = null;
+  const ctx = vm.createContext({
+    Intl,
+    window: { location: { pathname: '/dashboard' } },
+    document: {
+      addEventListener() {},
+      querySelectorAll: () => [],
+      getElementById: (id) => elems.get(id) || null,
+      createElement: (tag) => mkNode(tag),
+    },
+    setTimeout,
+  });
+  vm.runInContext(script, ctx);
+  vm.runInContext(
+    `showToast = (msg, kind) => { globalThis.__lastToast = { msg, kind }; };
+    dashboardData = {
+      company_tax: { status: 'not_responsible' },
+      products: [
+        { id: 't1', sku: 'TEC-001', name: 'Cargador Rápido', category: 'Tecnología', sale_price: '20000', vat_rate: '0', stock_qty: '3.000', min_stock: '1.000' },
+        { id: 'm10', sku: 'MAQ-010', name: 'Rubor Polvo', category: 'Maquillaje', sale_price: '12000', vat_rate: '0', stock_qty: '0.000', min_stock: '1.000' },
+        { id: 'm2', sku: 'MAQ-002', name: 'Labial Mate', category: 'Maquillaje', sale_price: '15000', vat_rate: '0', stock_qty: '5.000', min_stock: '1.000' },
+        { id: 'm1', sku: 'MAQ-001', name: 'Delineador Café', category: 'Maquillaje', sale_price: '10000', vat_rate: '0', stock_qty: '2.000', min_stock: '1.000' }
+      ]
+    };`,
+    ctx
+  );
+
+  const sortedSkus = Array.from(
+    vm.runInContext("getSaleCatalogSortedBySku().map((p) => p.sku)", ctx)
+  );
+  assert.deepEqual(sortedSkus, ['MAQ-001', 'MAQ-002', 'MAQ-010', 'TEC-001']);
+
+  const inStockSkus = Array.from(
+    vm.runInContext("getSaleCatalogSortedBySku({ onlyInStock: true }).map((p) => p.sku)", ctx)
+  );
+  assert.deepEqual(inStockSkus, ['MAQ-001', 'MAQ-002', 'TEC-001']);
+
+  const accentMatches = Array.from(
+    vm.runInContext("getMatchingSaleProducts('delineador cafe').map((p) => p.sku)", ctx)
+  );
+  assert.deepEqual(accentMatches, ['MAQ-001']);
+
+  // Autodefault reemplaza al elegir del buscador y duplica cantidad al elegir de nuevo
+  vm.runInContext("addCartLine(null, { autoDefault: true });", ctx);
+  assert.equal(vm.runInContext("selectProductIntoCart('t1')", ctx), true);
+  assert.equal(vm.runInContext("cartLines.length", ctx), 1);
+  assert.equal(vm.runInContext("cartLines[0].product_id", ctx), 't1');
+  assert.equal(vm.runInContext("selectProductIntoCart('t1')", ctx), true);
+  assert.equal(vm.runInContext("cartLines[0].quantity", ctx), 2);
+  // Agotado se rechaza
+  assert.equal(vm.runInContext("selectProductIntoCart('m10')", ctx), false);
+  lastToast = vm.runInContext("globalThis.__lastToast", ctx);
+  assert.equal(lastToast.kind, 'error');
+
+  // Calculadora de cambio 100% opcional: vacia cuando no se ingresa monto
+  vm.runInContext("updateCashChangeDisplay(40000);", ctx);
+  assert.equal(cashDisplay.textContent, '');
+  cashTendered.value = '50000';
+  vm.runInContext("updateCashChangeDisplay(40000);", ctx);
+  assert.match(cashDisplay.textContent, /Vueltas a entregar:.*10\.000/);
+  paymentSel.value = 'transfer';
+  vm.runInContext("updateCashChangeDisplay(40000);", ctx);
+  assert.equal(cashBox.style.display, 'none');
+});

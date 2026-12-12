@@ -633,3 +633,27 @@ def test_dashboard_inventory_and_sales_pagination_filtering_and_sorting(client):
     s_cash = client.get("/dashboard?sales_payment=cash&sales_sort=total_desc", headers=headers)
     sec_cash = s_cash.text.split('id="section-sales"', 1)[1].split('id="section-forecast"', 1)[0]
     assert "13 de 13 ventas" in sec_cash
+
+    # Venta a credito + datalist de clientes frecuentes aislado al tenant y filtro sales_payment=credit
+    tax_cfg = client.put(
+        "/api/company/tax",
+        headers=headers,
+        json={"status": "not_responsible", "expected_revision": 0, "reason": "Prueba credito QA"},
+    )
+    assert tax_cfg.status_code == 200
+    credit_sale = client.post(
+        "/api/sales",
+        headers=headers,
+        json={
+            "customer_label": "Cliente Frecuente QA",
+            "payment_method": "credit",
+            "tax_revision": tax_cfg.json()["revision"],
+            "items": [{"product_id": created_ids[4], "quantity": "1"}],
+        },
+    )
+    assert credit_sale.status_code == 201, credit_sale.text
+    s_credit = client.get("/dashboard?sales_payment=credit", headers=headers)
+    assert s_credit.status_code == 200
+    assert '<option value="Cliente Frecuente QA">' in s_credit.text
+    sec_credit = s_credit.text.split('id="section-sales"', 1)[1].split('id="section-forecast"', 1)[0]
+    assert "1 de 1 ventas" in sec_credit

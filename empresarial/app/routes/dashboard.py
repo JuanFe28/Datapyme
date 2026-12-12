@@ -173,7 +173,7 @@ def render_adaptive_dashboard(
     ] = Query(default="stock_asc"),
     sales_page: int | None = Query(default=None, ge=1),
     sales_q: str | None = Query(default=None),
-    sales_payment: Literal["all", "cash", "transfer", "card", "mixed"] = Query(default="all"),
+    sales_payment: Literal["all", "cash", "transfer", "card", "credit", "mixed"] = Query(default="all"),
     sales_status: Literal["all", "confirmed", "historical", "voided"] = Query(default="all"),
     sales_sort: Literal[
         "date_desc",
@@ -364,6 +364,23 @@ def render_adaptive_dashboard(
         .limit(15)
         .all()
     ]
+    recent_customer_labels = sorted(
+        {
+            label.strip()
+            for (label,) in db.query(Sale.customer_label)
+            .filter(
+                Sale.tenant_id == tenant.id,
+                Sale.customer_label.isnot(None),
+                Sale.customer_label != "",
+                Sale.customer_label != "Cliente Mostrador",
+            )
+            .distinct()
+            .limit(30)
+            .all()
+            if label and label.strip()
+        },
+        key=str.casefold,
+    )
     practice_skus = [
         sku
         for (sku,) in db.query(Product.sku).filter(
@@ -484,6 +501,7 @@ def render_adaptive_dashboard(
             "inventory_requested": inventory_requested,
             "inventory_health": inventory_health,
             "recent_sales": recent_sales,
+            "recent_customer_labels": recent_customer_labels,
             "sales_history": sales_history,
             "sales_requested": sales_requested,
             "sales_page": page,

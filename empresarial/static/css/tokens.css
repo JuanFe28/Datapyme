@@ -2215,6 +2215,124 @@ html, body {
   cursor: pointer;
 }
 
+.sale-search-box {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.sale-search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.sale-search-controls .form-input {
+  flex: 1 1 220px;
+}
+
+.sale-in-stock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sale-search-results {
+  position: relative;
+  margin-top: 6px;
+  max-height: 230px;
+  overflow-y: auto;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-sm);
+}
+
+.sale-search-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.sale-search-item:last-child {
+  border-bottom: 0;
+}
+
+.sale-search-item:hover:not(:disabled) {
+  background: rgba(13, 122, 111, 0.07);
+}
+
+.sale-search-item.is-out {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.sale-search-empty {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.sale-cash-change-box {
+  padding: 12px;
+  margin-top: 8px;
+  border-radius: var(--radius-control);
+  background: rgba(248, 250, 252, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.sale-cash-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.sale-cash-quick-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: var(--surface-card);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sale-cash-quick-btn:hover {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.sale-cash-change-display {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sale-cash-change-display--ok {
+  color: #059669;
+}
+
+.sale-cash-change-display--short {
+  color: #B45309;
+}
+
 .panel-enter {
   animation: panelEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
