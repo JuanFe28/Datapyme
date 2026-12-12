@@ -28,7 +28,7 @@
       openDrawer: 'drawer-product',
       prefillProduct: true,
       title: 'Costo de Compra y Precio de Venta',
-      desc: 'Con el costo de compra unitario y el precio de venta al público, el sistema calcula automáticamente tu ganancia real e IVA en cada venta.',
+      desc: 'Revisa cuánto pagaste por unidad y el precio de venta. Si manejas IVA, comprueba la tarifa y el precio final antes de guardar.',
     },
     {
       stepLabel: 'Paso 2.3 de 5 · Nuevo Producto',
@@ -36,7 +36,9 @@
       openDrawer: 'drawer-product',
       prefillProduct: true,
       title: 'Stock Inicial, Mínimo y Guardar',
-      desc: 'Define con cuántas unidades inicias, el mínimo para recibir alertas y pulsa "Guardar Producto" (o continúa con Siguiente).',
+      desc: 'Comprueba las existencias y el mínimo para las alertas. Guarda el producto de práctica para usarlo en la venta.',
+      submitForm: 'form-product',
+      actionLabel: 'Guardar y seguir',
     },
     {
       stepLabel: 'Paso 3.1 de 5 · Registrar Venta',
@@ -51,14 +53,16 @@
       selector: '#btn-submit-sale',
       openDrawer: 'drawer-sale',
       title: 'Confirmar Venta',
-      desc: 'Revisa el total y pulsa "Confirmar Venta" para registrar una venta y descontar únicamente stock de práctica.',
+      desc: 'Revisa el total y confirma la venta de práctica. Si necesitas corregir la cantidad, vuelve al paso anterior.',
+      submitForm: 'form-sale',
+      actionLabel: 'Confirmar práctica',
     },
     {
       stepLabel: 'Paso 4 de 5 · Importar Excel',
       selector: '[data-open-drawer="drawer-import"]',
       openDrawer: null,
       title: 'Carga rápida desde Excel',
-      desc: 'Cuando tengas tu catálogo o ventas en Excel o CSV, usa "Importar Excel" para detectarlos automáticamente en un solo paso.',
+      desc: 'Cuando termines el recorrido, usa Importar Excel para cargar tu catálogo o tus ventas. Aquí solo te mostramos dónde está el botón.',
     },
     {
       stepLabel: 'Paso 5 de 5',
@@ -74,6 +78,7 @@
   let layerEl = null;
   let completing = false;
   let tourScope;
+  let practiceProductId;
   const usedPracticeSkus = new Set();
 
   function readState() {
@@ -114,7 +119,7 @@
       const targetDrawer = document.getElementById(step.openDrawer);
       if (targetDrawer && targetDrawer.classList && !targetDrawer.classList.contains('open')) {
         if (typeof window.openDrawer === 'function') {
-          window.openDrawer(step.openDrawer, { focus: false });
+          window.openDrawer(step.openDrawer, { focus: false, practiceProductId });
         } else {
           targetDrawer.classList.add('open');
         }
@@ -148,6 +153,8 @@
     if (price && !price.value) price.value = '18000';
     if (stock && !stock.value) stock.value = '10';
     if (minStock && !minStock.value) minStock.value = '2';
+    window.updateProductValuationPreview?.('prod');
+    window.updateProductVatPreview?.('prod');
   }
 
   function ensureSaleCartVisible() {
@@ -289,7 +296,7 @@
     currentStepIdx = Math.max(0, Math.min(STEPS.length - 1, idx));
     const step = STEPS[currentStepIdx];
     window.__SPOTLIGHT_TRAINING_ACTIVE__ = true;
-    saveState({ active: true, step: currentStepIdx, scope: tourScope });
+    saveState({ active: true, step: currentStepIdx, scope: tourScope, practiceProductId });
     if (currentStepIdx === 0) window.switchModuleSection?.('section-home', { animate: false });
     syncDrawersForStep(step);
 
@@ -324,7 +331,7 @@
           ${heading}
           <div class="dp-spotlight-final-actions">
             <button type="button" id="btn-tour-purge-training" class="btn btn-primary dp-spotlight-final-btn">
-              Borrar datos de práctica (Dejar mi cuenta 100% en limpio)
+              Borrar solo los datos de práctica
             </button>
             <button type="button" id="btn-tour-keep-training" class="btn btn-secondary dp-spotlight-final-btn">
               Conservar datos de práctica
@@ -348,7 +355,7 @@
           <button type="button" id="btn-tour-skip" class="btn btn-ghost">Omitir tutorial</button>
           <div class="dp-spotlight-navigation">
             <button type="button" id="btn-tour-prev" class="btn btn-secondary" ${currentStepIdx === 0 ? 'disabled' : ''}>Anterior</button>
-            <button type="button" id="btn-tour-next" class="btn btn-primary">Siguiente</button>
+            <button type="button" id="btn-tour-next" class="btn btn-primary">${step.actionLabel || 'Siguiente'}</button>
           </div>
         </div>
       </div>
@@ -356,7 +363,18 @@
     const card = content.querySelector('.dp-spotlight-popover');
     content.querySelector('#btn-tour-skip').addEventListener('click', () => completeTour('keep_training'));
     content.querySelector('#btn-tour-prev').addEventListener('click', () => renderStep(currentStepIdx - 1));
-    content.querySelector('#btn-tour-next').addEventListener('click', () => renderStep(currentStepIdx + 1));
+    content.querySelector('#btn-tour-next').addEventListener('click', () => {
+      if (!step.submitForm) return renderStep(currentStepIdx + 1);
+      const form = document.getElementById(step.submitForm);
+      if (!form || window.hasPendingCommercialWrite?.()) return;
+      const submit = form.querySelector('[type="submit"]');
+      if (submit?.disabled) {
+        window.showToast?.('Revisa los datos y las advertencias del formulario antes de continuar.', 'error');
+        return;
+      }
+      // El controlador del formulario avanza solo tras la confirmación del servidor.
+      form.requestSubmit();
+    });
 
     if (step.openDrawer) {
       const panel = document.getElementById(step.openDrawer)?.querySelector('.drawer-panel');
@@ -384,7 +402,10 @@
       for (const sku of dash.practice_skus || []) usedPracticeSkus.add(sku.toUpperCase());
       const saved = readState();
       if (tourScope && saved?.scope === tourScope && saved.active && Number.isInteger(saved.step)) {
-        renderStep(saved.step);
+        practiceProductId = saved.practiceProductId;
+        const needsCart = STEPS[saved.step]?.openDrawer === 'drawer-sale';
+        const hasPractice = dash.products?.some(p => p.is_training_data && Number(p.stock_qty) > 0);
+        renderStep(needsCart && !hasPractice ? STEPS.findIndex(s => s.prefillProduct) : saved.step);
       } else if (dash.initial_section !== 'section-sales' && dash.onboarding_tour_completed === false && dash.products?.length === 0) {
         renderStep(0);
       }
@@ -394,7 +415,8 @@
   });
 
   window.startSpotlightTour = () => renderStep(0);
-  window.advanceSpotlightTour = (drawerId, usedSku) => {
+  window.advanceSpotlightTour = (drawerId, usedSku, productId) => {
+    if (productId) practiceProductId = productId;
     if (usedSku) usedPracticeSkus.add(usedSku.toUpperCase());
     if (STEPS[currentStepIdx].openDrawer === drawerId) {
       const next = STEPS.findIndex((step, index) => index > currentStepIdx && step.openDrawer !== drawerId);

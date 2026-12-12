@@ -5,14 +5,8 @@ VERSION='2026-10-22.1'
 CONSENT_STATEMENT='Participación voluntaria para el Plan de Negocios Datapyme UTS; se informó propósito, uso académico, confidencialidad, posibilidad de no responder y retiro mediante el equipo investigador. No se solicitan datos sensibles.'
 EXCLUSIVE={'M07':['No hay registro organizado'],'M08':['No lleva control sistemático'],'M10':['No enfrenta dificultades relevantes'],'M15':['Ninguno']}
 
-# Delimitación poblacional F-DC-124 (Sarmiento Suárez et al., 2024; Taborda Blandón et al., 2024):
-# El estudio se orienta a mipymes comerciales en Bucaramanga. Los microcomercios autocalificados
-# se homologan dentro del segmento 'Pequeña' para evitar exclusión inadvertida.
-TARGET_COMPANY_SIZES = ('Pequeña', 'Mediana', 'Microempresa')
-
-def normalize_company_size(size: str) -> str:
-    s = (size or '').strip()
-    return 'Pequeña' if s == 'Microempresa' else s
+# Población del F-DC-124. El registro admite otros tamaños para caracterizar el contacto.
+TARGET_COMPANY_SIZES = ('Pequeña', 'Mediana')
 
 def applicable(category,code,values):
     if category=='mercado' and code=='M14': return values.get('M13')=='Sí'

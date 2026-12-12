@@ -59,7 +59,8 @@ PUBLIC_REG_CHOICES = {
         'Microempresa'
     ],
     'size_options': [
-        {'value': 'Pequeña', 'label': 'Pequeña empresa (incluye micro y pequeño comercio)'},
+        {'value': 'Microempresa', 'label': 'Microempresa'},
+        {'value': 'Pequeña', 'label': 'Pequeña empresa'},
         {'value': 'Mediana', 'label': 'Mediana empresa'}
     ],
     'has_records': [
@@ -143,7 +144,7 @@ def public_company_register_get(request: Request):
         values={
             'city': 'Bucaramanga',
             'activity': 'Comercio mayorista',
-            'size': 'Pequeña',
+            'size': '',
             'has_records': 'Sí, ambos',
             'respondent_role': 'Propietario o socio',
             'vat_regime': 'por_confirmar',
@@ -166,10 +167,7 @@ async def public_company_register_post(request: Request):
     barrio = str(form.get('barrio', '')).strip()
     city = str(form.get('city', 'Bucaramanga')).strip()
     activity = str(form.get('activity', 'Comercio minorista')).strip()
-    raw_size = str(form.get('size', 'Pequeña')).strip()
-    # Mapeo al segmento objetivo del F-DC-124 (Mipymes comerciales):
-    # La autocalificación como 'Microempresa' se homologa a 'Pequeña'
-    size = 'Pequeña' if raw_size == 'Microempresa' else raw_size
+    size = str(form.get('size', '')).strip()
     has_records = str(form.get('has_records', 'Sí, ambos')).strip()
     respondent_role = str(form.get('respondent_role', 'Propietario o socio')).strip()
     vat_regime = str(form.get('vat_regime', 'por_confirmar')).strip() or 'por_confirmar'
@@ -498,10 +496,8 @@ async def public_survey_post(request: Request, token: str):
             if payload.get('M04') and not company.respondent_role:
                 company.respondent_role = payload['M04']
             
-            # Homologación y verificación automática para empresas autogestionadas del sector objetivo:
+            # El tamaño declarado se conserva también al finalizar la encuesta.
             if company.source == 'Autoregistro web empresarial':
-                if company.size == 'Microempresa':
-                    company.size = 'Pequeña'
                 if normalized(company.city) == 'bucaramanga' and company.activity in ('Comercio minorista', 'Comercio mayorista') and company.has_records == 'Sí, ambos':
                     company.verification_status = 'verificada'
             

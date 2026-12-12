@@ -94,11 +94,12 @@
       <label class="form-field">
         Tamaño aproximado de la empresa *
         <select name="size" required>
-          {% for opt in choices.get('size_options', [{'value': 'Pequeña', 'label': 'Pequeña empresa (incluye micro y pequeño comercio)'}, {'value': 'Mediana', 'label': 'Mediana empresa'}]) %}
-          <option value="{{opt.value}}" {{'selected' if values.get('size') in (opt.value, 'Microempresa' if opt.value=='Pequeña' else '')}}>{{opt.label}}</option>
+          <option value="">Selecciona el tamaño de la empresa</option>
+          {% for opt in choices.size_options %}
+          <option value="{{opt.value}}" {{'selected' if values.get('size') == opt.value}}>{{opt.label}}</option>
           {% endfor %}
         </select>
-        <small style="color: #64748b; font-size: 12px; margin-top: 4px; display: block;">Segmento objetivo del estudio F-DC-124 (Mipymes comerciales).</small>
+        <small style="color: #64748b; font-size: 12px; margin-top: 4px; display: block;">Elige el tamaño de tu negocio. El estudio distingue las microempresas de las pequeñas y medianas empresas.</small>
         {% if 'size' in errors %}<small class="field-error">{{errors['size']}}</small>{% endif %}
       </label>
 

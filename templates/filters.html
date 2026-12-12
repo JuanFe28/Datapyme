@@ -1,4 +1,8 @@
+{% if filters.origin == 'demo' %}
+<div class="info-bar" role="status"><strong>Demostración · Datos sintéticos. Excluir de los resultados del trabajo de campo.</strong></div>
+{% endif %}
 <form method="get" class="panel-card filters" aria-label="Filtros de investigación">
+<label>Origen de los registros<select name="origin"><option value="">Trabajo de campo</option><option value="demo" {{'selected' if filters.origin == 'demo'}}>Solo demostración</option></select></label>
 <label>Buscar<input name="q" value="{{filters.q}}" placeholder="Nombre, código o barrio"></label>
 <label>Tamaño<select name="size"><option value="">Todos</option>{% for v in ['Desconocida','Microempresa','Pequeña','Mediana','Grande'] %}<option {{'selected' if filters.size==v}}>{{v}}</option>{% endfor %}</select></label>
 <label>Actividad<select name="activity"><option value="">Todas</option>{% for v in ['Comercio minorista','Comercio mayorista','Servicios','Manufactura','Otra / verificar'] %}<option {{'selected' if filters.activity==v}}>{{v}}</option>{% endfor %}</select></label>

@@ -3,12 +3,14 @@ from datetime import date,datetime,time,timedelta,timezone
 from urllib.parse import urlencode
 from fastapi import HTTPException
 from .models import Company,Response,Task
+from .demo_data import DEMO_MARKER
 from questions import Q_MAP
 
 FILTER_KEYS=('q','size','activity','eligibility','company_id','from_date','to_date','sort')
 
 def parse_filters(params):
     result={k:str(params.get(k,''))[:180] for k in FILTER_KEYS}
+    result['origin'] = 'demo' if params.get('origin') == 'demo' else ''
     for key in ('from_date','to_date'):
         if result[key]:
             try: date.fromisoformat(result[key])
@@ -27,10 +29,11 @@ def in_period(value,filters):
 
 def filtered_records(db,params):
     f=parse_filters(params)
-    companies=db.query(Company).all()
+    demo = Company.name.contains(DEMO_MARKER.strip())
+    companies = db.query(Company).filter(demo if f['origin'] == 'demo' else ~demo).all()
     if f['q']:
         term=f['q'].casefold(); companies=[c for c in companies if term in f'{c.name} {c.barrio} {c.code}'.casefold()]
-    if f['size']: companies=[c for c in companies if c.size==f['size'] or (f['size']=='Pequeña' and c.size=='Microempresa')]
+    if f['size']: companies=[c for c in companies if c.size==f['size']]
     if f['activity']: companies=[c for c in companies if c.activity==f['activity']]
     if f['eligibility']: companies=[c for c in companies if c.eligibility_status==f['eligibility']]
     if f['company_id']: companies=[c for c in companies if c.id==int(f['company_id'])]
@@ -63,7 +66,7 @@ def build_analysis(db,companies,responses):
     stats={'companies':len(companies),'eligible':sum(c.eligible for c in companies),'pending':sum(c.eligibility_status=='pendiente' for c in companies),'survey':sum(r.category=='mercado' for r in responses),'valid_surveys':len(surveys),'interviews':sum(r.category=='entrevista' for r in valid),'tests':sum(r.category=='prototipo' for r in valid),'drafts':sum(r.status=='draft' for r in responses),'legacy':sum(r.status=='legacy_pending' for r in responses),'progress':db.query(Task).filter_by(completed=True).count(),'tasks':db.query(Task).count()}
     prices=[r.data['M20'] for r in surveys if type(r.data.get('M20')) is int and r.data['M20']>=0]
     distributions={}
-    for code,label,values in [('company_size','Tamaño empresarial de las candidatas',[('Pequeña' if c.size=='Microempresa' else c.size) for c in companies]),('company_activity','Actividad económica de las candidatas',[c.activity for c in companies])]:
+    for code,label,values in [('company_size','Tamaño empresarial de las candidatas',[c.size for c in companies]),('company_activity','Actividad económica de las candidatas',[c.activity for c in companies])]:
         n=len(values)
         distributions[code]={'code':code,'label':label,'multiple':False,'scope':'companies','unit':'empresas','n':n,'rows':[{'label':k,'count':v,'percent':round(100*v/n,1)} for k,v in Counter(values).most_common()]}
     vat_labels={'general_todos':'Sí, IVA general (todos los productos)','algunos_productos':'Sí, IVA solo en algunos productos','no_aplica':'No maneja IVA','por_confirmar':'Por confirmar / sin dato'}
@@ -76,6 +79,27 @@ def build_analysis(db,companies,responses):
     c_gen=raw_regimes.count('general_todos'); c_part=raw_regimes.count('algunos_productos'); c_no=raw_regimes.count('no_aplica'); c_pend=n_vat-c_gen-c_part-c_no; c_resp=c_gen+c_part
     vat_summary={'total':n_vat,'responsible':c_resp,'responsible_percent':round(100*c_resp/n_vat,1) if n_vat else 0.0,'general':c_gen,'partial':c_part,'not_responsible':c_no,'not_responsible_percent':round(100*c_no/n_vat,1) if n_vat else 0.0,'pending':c_pend,'pending_percent':round(100*c_pend/n_vat,1) if n_vat else 0.0}
     distributions.update({code:distribution(surveys,code) for code in codes})
-    return {'stats':stats,'distributions':distributions,'sizes':dict(Counter(('Pequeña' if c.size=='Microempresa' else c.size) for c in companies)),'activities':dict(Counter(c.activity for c in companies)),'vat_summary':vat_summary,'price':{'n':len(prices),'mean':round(sum(prices)/len(prices),2) if prices else None},'limitations':'Análisis descriptivo. Las distribuciones de candidatas incluyen todas las empresas filtradas. Las de encuestas excluyen borradores, históricos pendientes y empresas no elegibles. Una muestra por conveniencia no permite generalizar a Bucaramanga. En selección múltiple los porcentajes pueden sumar más del 100 %.'}
+    is_demo = any(DEMO_MARKER.strip() in c.name for c in companies) or any(
+        DEMO_MARKER.strip() in r.company.name for r in responses
+    )
+    for item in distributions.values():
+        item['demo'] = is_demo
+    limitations = (
+        'Las distribuciones empresariales incluyen las candidatas filtradas. '
+        'Las encuestas requieren consentimiento, estado completo y elegibilidad. '
+        'Las categorías de tamaño reflejan el dato guardado. El registro público anterior agrupaba micro y pequeña empresa. '
+        'M21 indica interés declarado en una invitación o demostración. El uso requiere evidencia adicional. '
+        'Una muestra por conveniencia no permite generalizar a Bucaramanga. '
+        'En selección múltiple los porcentajes pueden sumar más del 100 %.'
+    )
+    if is_demo:
+        limitations = 'DEMOSTRACIÓN · Datos sintéticos. Excluir del informe de campo. ' + limitations
+    return {
+        'stats': stats, 'distributions': distributions,
+        'sizes': dict(Counter(c.size for c in companies)),
+        'activities': dict(Counter(c.activity for c in companies)), 'vat_summary': vat_summary,
+        'price': {'n': len(prices), 'mean': round(sum(prices)/len(prices), 2) if prices else None},
+        'limitations': limitations,
+    }
 
 def query_string(filters): return urlencode({k:v for k,v in filters.items() if v})

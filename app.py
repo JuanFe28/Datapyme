@@ -103,12 +103,18 @@ def create_app(database_url=None,testing=False):
             root_app_mod = sys.modules.get('app')
             sys.modules.pop('app', None)
             emp_path_str = str(empresarial_dir.resolve())
-            if emp_path_str not in sys.path:
+            original_path = sys.path.copy()
+            try:
                 sys.path.insert(0, emp_path_str)
-            from app.main import create_app as create_empresarial_app
-            empresarial_app = create_empresarial_app()
-            if root_app_mod is not None:
-                sys.modules['app'] = root_app_mod
+                from app.main import create_app as create_empresarial_app
+                empresarial_app = create_empresarial_app()
+            finally:
+                # Una dependencia opcional ausente no debe sustituir el módulo de Research.
+                sys.path[:] = original_path
+                if root_app_mod is not None:
+                    sys.modules['app'] = root_app_mod
+                else:
+                    sys.modules.pop('app', None)
             application.mount('/empresarial', empresarial_app)
     except Exception as exc:
         logging.getLogger('uvicorn.error').warning(f'No fue posible montar Datapyme Empresarial: {exc}')

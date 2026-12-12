@@ -51,7 +51,7 @@ window.showToast = showToast;
 // 2. Control de Slide-Over Drawers
 const drawerTriggers = new WeakMap();
 
-function openDrawer(drawerId, { focus = true } = {}) {
+function openDrawer(drawerId, { focus = true, practiceProductId } = {}) {
   const backdrop = document.getElementById(drawerId);
   if (!backdrop || backdrop.classList.contains('open')) return;
   backdrop.inert = false;
@@ -61,7 +61,7 @@ function openDrawer(drawerId, { focus = true } = {}) {
     if (!focus) cartLines = [];
     if (!cartLines.length) {
       renderCart();
-      addCartLine();
+      addCartLine(practiceProductId);
       calculateCartTotals();
     }
   }
@@ -222,7 +222,78 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   });
 }
 
+function initMetricHelp() {
+  const triggers = document.querySelectorAll('.kpi-help-tooltip');
+  if (!triggers.length) return;
+  const bubble = document.createElement('div');
+  bubble.className = 'metric-help-bubble';
+  bubble.id = 'metric-help-description';
+  bubble.setAttribute('role', 'tooltip');
+  bubble.hidden = true;
+  document.body.appendChild(bubble);
+  let active;
+  let pinned = false;
+
+  function hide() {
+    active?.removeAttribute('aria-describedby');
+    active?.setAttribute('aria-expanded', 'false');
+    active = null;
+    pinned = false;
+    bubble.hidden = true;
+  }
+
+  function show(trigger, pin = false) {
+    hide();
+    active = trigger;
+    pinned = pin;
+    bubble.textContent = trigger.querySelector('.tooltip-text').textContent;
+    bubble.hidden = false;
+    trigger.setAttribute('aria-describedby', bubble.id);
+    trigger.setAttribute('aria-expanded', 'true');
+    const rect = trigger.getBoundingClientRect();
+    const left = rect.left + rect.width / 2 - bubble.offsetWidth / 2;
+    bubble.style.left = Math.max(8, Math.min(left, window.innerWidth - bubble.offsetWidth - 8)) + 'px';
+    const above = rect.top - bubble.offsetHeight - 8;
+    bubble.style.top = (above >= 8 ? above : rect.bottom + 8) + 'px';
+  }
+
+  triggers.forEach(trigger => {
+    trigger.removeAttribute('title');
+    trigger.setAttribute('role', 'button');
+    trigger.tabIndex = 0;
+    trigger.setAttribute('aria-expanded', 'false');
+    const label = trigger.parentElement.innerText.split('?')[0].trim();
+    trigger.setAttribute('aria-label', 'Ayuda sobre ' + label);
+    trigger.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'mouse' && !pinned) show(trigger);
+    });
+    trigger.addEventListener('pointerleave', () => {
+      if (active === trigger && !pinned) hide();
+    });
+    trigger.addEventListener('click', () => {
+      if (active === trigger && pinned) hide();
+      else show(trigger, true);
+    });
+    trigger.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        trigger.click();
+      }
+    });
+    trigger.addEventListener('blur', hide);
+  });
+  document.addEventListener('click', event => {
+    if (active && !active.contains(event.target)) hide();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') hide();
+  });
+  window.addEventListener('resize', hide);
+  window.addEventListener('scroll', hide, true);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  initMetricHelp();
   ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'].forEach((evName) => {
     document.addEventListener(evName, () => resetInactivityTimer(false), { passive: true });
   });
@@ -2071,7 +2142,7 @@ async function handleProductSubmit(e) {
   };
 
   let reloading = false;
-  let savedPracticeSku;
+  let savedPracticeProduct;
   try {
     const resp = await fetch(`${ROOT_PATH}/api/products`, {
       method: 'POST',
@@ -2084,7 +2155,7 @@ async function handleProductSubmit(e) {
         (dashboardData.products ??= []).push(product);
         e.target.reset();
         showToast('Producto de práctica guardado.', 'success');
-        savedPracticeSku = product.sku;
+        savedPracticeProduct = product;
       } else {
         showToast('Producto agregado al catálogo exitosamente', 'success');
         reloading = true;
@@ -2106,7 +2177,9 @@ async function handleProductSubmit(e) {
       }
     }
   }
-  if (savedPracticeSku) window.advanceSpotlightTour('drawer-product', savedPracticeSku);
+  if (savedPracticeProduct) {
+    window.advanceSpotlightTour('drawer-product', savedPracticeProduct.sku, savedPracticeProduct.id);
+  }
 }
 
 async function handleImportSubmit(e) {

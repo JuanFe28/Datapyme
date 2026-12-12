@@ -117,7 +117,7 @@ def chart_png(distribution,filter_text='Todos los registros válidos'):
     note=('Cada empresa candidata cuenta una vez; se incluyen clasificaciones pendientes.' if distribution.get('scope')=='companies' else ('Selección múltiple: los porcentajes pueden sumar más de 100 %.' if distribution['multiple'] else 'Cada participante aporta una respuesta a esta pregunta.'))
     draw.text((45,height-52),note,font=small,fill='#496475')
     draw.text((45,height-27),('Filtros: '+filter_text)[:145],font=small,fill='#496475')
-    if os.getenv('APP_ENV')=='review':
+    if os.getenv('APP_ENV')=='review' or distribution.get('demo'):
         framed=Image.new('RGB',(width,height+56),'white');framed.paste(image,(0,56))
         badge=ImageDraw.Draw(framed);badge.rectangle((0,0,width,56),fill='#FFF2CA')
         badge.text((45,16),'REVISIÓN — DATOS DE PRUEBA · No incorporar al informe de resultados',font=small,fill='#644A0D')
@@ -128,7 +128,7 @@ def report_pdf(analysis,filters):
     styles=pdf_styles(); s=styles; flow=[paragraph('Datapyme Informe descriptivo de investigación',s['Heading1']),paragraph('Corte UTC: '+datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M'),s['Normal']),paragraph('Filtros: '+(', '.join(k+'='+v for k,v in filters.items() if v) or 'Sin restricciones'),s['Normal'])]
     facts=[['Indicador','Registros']]+[[label,analysis['stats'][key]] for label,key in [('Empresas registradas','companies'),('Empresas elegibles','eligible'),('Pendientes de verificación','pending'),('Encuestas almacenadas','survey'),('Encuestas válidas','valid_surveys'),('Entrevistas completas válidas','interviews'),('Sesiones de prototipo completas válidas','tests'),('Borradores','drafts'),('Históricos pendientes','legacy')]]
     flow.extend([Spacer(1,16),table(facts,[380,130],s),Spacer(1,14),paragraph(analysis['limitations'],s['Normal'])])
-    for code in ('company_size','company_activity','M07','M10','M15','M17','M19','M21'):
+    for code in ('company_size','company_activity','company_vat_regime','company_vat_rate','M07','M10','M15','M17','M19','M21'):
         dist=analysis['distributions'][code]
         section=[paragraph(dist['label'],s['Heading2']),paragraph(f"Base del gráfico: n = {dist['n']} {dist.get('unit','participantes')}",s['Normal'])]
         if dist['n']:
@@ -159,7 +159,8 @@ def png_export(request:Request,code:str):
         if code not in analysis['distributions']: raise HTTPException(404)
         content=chart_png(analysis['distributions'][code],query_string(filters) or 'Sin restricciones')
         audit(db,user['name'],'exportar','chart',changes={'pregunta':code,'filtros':filters}); db.commit()
-        return download(content,'datapyme_'+code+'.png','image/png')
+        prefix = 'DEMO_' if filters['origin'] == 'demo' else ''
+        return download(content,prefix+'datapyme_'+code+'.png','image/png')
 
 @router.get('/exportar/canvas/{version_id}.pdf')
 def canvas_pdf(request:Request,version_id:int):
@@ -207,4 +208,5 @@ def export(request:Request,kind:str):
             content=csv_bytes(rows); filename='datapyme_'+kind+'.csv'; mime='text/csv; charset=utf-8'
         else: raise HTTPException(404)
         audit(db,user['name'],'exportar','dataset',changes={'tipo':kind,'filtros':filters}); db.commit()
-        return download(content,filename,mime)
+        prefix = 'DEMO_' if filters['origin'] == 'demo' else ''
+        return download(content,prefix+filename,mime)

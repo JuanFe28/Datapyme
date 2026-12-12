@@ -7,6 +7,11 @@ const path=require('node:path');
 test('a rejected cleanup keeps the tour and explains why instead of pretending it finished',async()=>{
   const buttons=new Map(); let reloads=0; const alerts=[];
   const storage=new Map();
+  const submissions=[];
+  const forms = new Map(['form-product', 'form-sale'].map(id => [id, {
+    querySelector: () => ({disabled: false}),
+    requestSubmit() { submissions.push(id); },
+  }]));
   const button = (selector) => ({
     addEventListener(type, callback) { buttons.set(selector, callback); },
   });
@@ -24,7 +29,7 @@ test('a rejected cleanup keeps the tour and explains why instead of pretending i
   const ctx=vm.createContext({console,setTimeout(){},alert:message=>alerts.push(message),
     sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     window:{innerWidth:390,innerHeight:844,location:{pathname:'/dashboard',reload(){reloads++;}},addEventListener(){},removeEventListener(){}},
-    document:{addEventListener(){},removeEventListener(){},getElementById(id){return id === 'dashboard-data' ? {textContent:JSON.stringify({token:'synthetic'})} : null;},
+    document:{addEventListener(){},removeEventListener(){},getElementById(id){return id === 'dashboard-data' ? {textContent:JSON.stringify({token:'synthetic'})} : forms.get(id);},
       querySelectorAll(){return [];},body:{appendChild(){}},
       createElement() {
         return {
@@ -41,7 +46,16 @@ test('a rejected cleanup keeps the tour and explains why instead of pretending i
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../../static/js/spotlight_tour.js'),'utf8'),ctx);
   await ctx.window.startSpotlightTour();
-  for (let i = 0; i < 7; i++) await buttons.get('#btn-tour-next')();
+  for (let i = 0; i < 4; i++) await buttons.get('#btn-tour-next')();
+  assert.deepEqual(submissions, ['form-product']);
+  assert.equal(JSON.parse(storage.get('dp_spotlight_state_v1')).step, 3);
+  ctx.window.advanceSpotlightTour('drawer-product', 'PRUEBA-01', 12);
+  await buttons.get('#btn-tour-next')();
+  await buttons.get('#btn-tour-next')();
+  assert.deepEqual(submissions, ['form-product', 'form-sale']);
+  assert.equal(JSON.parse(storage.get('dp_spotlight_state_v1')).step, 5);
+  ctx.window.advanceSpotlightTour('drawer-sale');
+  await buttons.get('#btn-tour-next')();
   await buttons.get('#btn-tour-purge-training')();
   assert.equal(reloads,0);
   assert.equal(ctx.window.__SPOTLIGHT_TRAINING_ACTIVE__,true);

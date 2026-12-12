@@ -32,3 +32,24 @@ def test_expanding_office_archive_is_rejected_before_storage(admin_client):
 def test_request_size_is_limited(admin_client):
     result=admin_client.post('/evidencias',content=b'x',headers={'content-length':str(13*1024*1024)})
     assert result.status_code==413
+
+def test_demo_surveys_stay_out_of_field_charts_and_exports(admin_client):
+    from research.demo_data import seed_demo_data
+    from conftest import survey_data
+    add_company(admin_client, name='Control de campo ficticio')
+    admin_client.post('/instrumentos/mercado', data=survey_data(admin_client, M21='No'))
+    with admin_client.app.state.Session() as db:
+        seed_demo_data(db)
+        db.commit()
+    for suffix in ('', '?origin=otro'):
+        field = admin_client.get('/api/analisis' + suffix).json()
+        assert field['stats']['valid_surveys'] == 1
+        assert field['distributions']['M21']['rows'] == [{'label':'No','count':1,'percent':100.0}]
+    assert '[DEMO-FDC125]' not in admin_client.get('/exportar/empresas').text
+    demo = admin_client.get('/api/analisis?origin=demo').json()
+    assert demo['stats']['valid_surveys'] == 8
+    assert demo['distributions']['M21']['demo']
+    assert 'sintéticos' in admin_client.get('/analisis?origin=demo').text
+    chart = admin_client.get('/exportar/grafico/M21.png?origin=demo')
+    assert 'DEMO_' in chart.headers['content-disposition']
+    assert chart.content.startswith(b'\x89PNG')

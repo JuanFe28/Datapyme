@@ -3,6 +3,7 @@ import unicodedata
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, JSON, LargeBinary, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import declarative_base, relationship
+from .instruments import TARGET_COMPANY_SIZES
 
 Base = declarative_base()
 def utcnow(): return datetime.now(timezone.utc)
@@ -61,11 +62,11 @@ class Company(Base):
     def code(self): return f'DP-{self.id:05d}'
     @property
     def eligible(self):
-        return (normalized(self.city)=='bucaramanga' and self.activity in ('Comercio minorista','Comercio mayorista') and self.size in ('Pequeña','Mediana','Microempresa') and self.verification_status=='verificada' and bool((self.source or '').strip()) and self.operating_status=='activa' and self.has_records=='Sí, ambos' and self.respondent_role in ('Propietario','Propietario o socio','Gerente o administrador','Administrador','Responsable de ventas','Responsable de inventarios') and self.willing=='Sí')
+        return (normalized(self.city)=='bucaramanga' and self.activity in ('Comercio minorista','Comercio mayorista') and self.size in TARGET_COMPANY_SIZES and self.verification_status=='verificada' and bool((self.source or '').strip()) and self.operating_status=='activa' and self.has_records=='Sí, ambos' and self.respondent_role in ('Propietario','Propietario o socio','Gerente o administrador','Administrador','Responsable de ventas','Responsable de inventarios') and self.willing=='Sí')
     @property
     def eligibility_status(self):
         if self.eligible: return 'elegible'
-        if self.size in ('Grande',) or self.activity in ('Servicios','Manufactura') or self.city=='Otro / por verificar' or self.operating_status=='inactiva' or self.willing=='No': return 'fuera'
+        if self.size in ('Grande','Microempresa') or self.activity in ('Servicios','Manufactura') or self.city=='Otro / por verificar' or self.operating_status=='inactiva' or self.willing=='No': return 'fuera'
         return 'pendiente'
 
 class CompanyContact(Base):

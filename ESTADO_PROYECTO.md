@@ -1,4 +1,30 @@
-# Estado vigente — cierre del piloto acompañado
+# Revisión del recorrido y las gráficas
+
+## Fecha, hora y autor
+
+12 de diciembre de 2026, jornada de la tarde en Bogotá. Codex para Alvino, sobre la revisión 8b54791 de JuanFe28/Datapyme.
+
+## Fase y actividad del F-DC-124
+
+Objetivos 1 y 3. Revisión del diagnóstico de mercado y del flujo asistido del prototipo.
+
+## Cambios
+
+El tutorial espera la confirmación del servidor al guardar el artículo y registrar la venta. Selecciona el artículo recién creado, actualiza los importes de ejemplo y permite abrir la ayuda de los indicadores con toque o teclado. Research Studio recupera su módulo principal si falta una dependencia del montaje comercial opcional. El filtro inicial separa de las encuestas de campo las empresas identificadas con la marca de demostración del generador. Se distingue el tamaño declarado según la población del F-DC-124. Las microempresas pueden responder y se conservan en la caracterización, fuera del conteo válido de PyMEs. La exportación PDF incluye también las distribuciones de IVA.
+
+## Pruebas y alcance
+
+Research Studio pasó 71 pruebas. Empresarial pasó 108 pruebas Python de unidad, integración y seguridad. Se omitieron cuatro de PostgreSQL. Los 15 casos de JavaScript pasaron. En el navegador se reprodujo el carrito vacío y se probó la corrección con dos artículos de práctica, confirmación de venta, conservación y limpieza. Se comprobó la ayuda en pantalla estrecha. Las ocho encuestas generadas para la prueba aparecieron al seleccionar la demostración y quedaron fuera del panel de campo. Todas estas comprobaciones utilizaron bases temporales.
+
+## Arranque y comprobaciones
+
+Ejecutar cada plataforma en su entorno y base dedicada. En Empresarial, abrir «Ver tutorial guiado», revisar los precios, pulsar «Guardar y seguir», verificar el código de artículo, continuar y confirmar la práctica. La decisión de conservar o borrar corresponde a los datos de práctica de la empresa. En Research Studio, verificar «Origen de los registros» en Análisis y en Reportes antes de exportar. Las hojas auxiliares de Canvas, escenarios y notas del Excel siguen siendo globales y requieren revisión manual de procedencia.
+
+## Siguiente paso
+
+Revisar con el equipo los tamaños históricos, ya que el registro anterior agrupaba micro y pequeña empresa. Validar el corte, los consentimientos y la procedencia de registros sin marca de demo. M21 informa interés y las pruebas de uso se documentan por separado. Pendientes el acceso autorizado al panel real, la revisión de los cambios en la rama compartida y el despliegue de la versión aprobada.
+
+# Registro anterior — cierre del piloto acompañado
 
 ## Fecha, hora y autor/agente
 

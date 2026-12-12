@@ -234,7 +234,7 @@ def test_public_company_register_duplicate_handling(client, admin_client):
     assert 'Supermercado Los Andes' in res.text
     assert '/encuesta/' in res.text
 
-def test_microempresa_mapping_and_eligibility(client):
+def test_microempresa_preserves_declared_size_and_stays_outside_pyme_sample(client):
     from research.models import Company, Response
     from research.tokens import generate_survey_token
     from research.analytics import build_analysis, filtered_records
@@ -256,8 +256,8 @@ def test_microempresa_mapping_and_eligibility(client):
     
     with client.app.state.Session() as db:
         c = db.query(Company).filter_by(name='MiniMarket Provenza Test').one()
-        assert c.size == 'Pequeña'
-        assert c.eligibility_status != 'fuera'
+        assert c.size == 'Microempresa'
+        assert c.eligibility_status == 'fuera'
         cid = c.id
     
     # Responder la encuesta completa
@@ -291,13 +291,15 @@ def test_microempresa_mapping_and_eligibility(client):
     with client.app.state.Session() as db:
         c = db.query(Company).filter_by(id=cid).one()
         assert c.verification_status == 'verificada'
-        assert c.eligible is True
-        assert c.eligibility_status == 'elegible'
+        assert c.size == 'Microempresa'
+        assert c.eligibility_status == 'fuera'
         
         comps, responses, _ = filtered_records(db, {})
         analysis = build_analysis(db, comps, responses)
-        assert analysis['stats']['valid_surveys'] >= 1
-        assert analysis['sizes']['Pequeña'] >= 1
+        assert analysis['stats']['survey'] == 1
+        assert analysis['stats']['valid_surveys'] == 0
+        assert analysis['sizes'] == {'Microempresa': 1}
+        assert filtered_records(db, {'size': 'Pequeña'})[:2] == ([], [])
 
 
 def test_public_survey_m14_optional_and_client_unlock(client, admin_client):

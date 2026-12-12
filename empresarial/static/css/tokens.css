@@ -718,8 +718,9 @@ textarea::placeholder {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: rgba(100, 116, 139, 0.15);
   color: #64748B;
@@ -731,31 +732,26 @@ textarea::placeholder {
 }
 
 .kpi-help-tooltip .tooltip-text {
-  visibility: hidden;
-  opacity: 0;
-  width: 210px;
+  display: none;
+}
+
+.metric-help-bubble {
+  width: min(270px, calc(100vw - 16px));
+  box-sizing: border-box;
   background-color: #0F172A;
   color: #FFFFFF;
   text-align: left;
   border-radius: 8px;
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 400;
   line-height: 1.4;
-  position: absolute;
-  z-index: 40;
-  bottom: 125%;
-  left: 50%;
-  transform: translateX(-50%);
-  transition: opacity 160ms ease, visibility 160ms ease;
+  position: fixed;
+  z-index: 9999;
   pointer-events: none;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
 }
 
-.kpi-help-tooltip:hover .tooltip-text {
-  visibility: visible;
-  opacity: 1;
-}
 
 /* Acordeón de Sustentación UTS F-DC-124 */
 .audit-accordion {
