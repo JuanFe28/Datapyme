@@ -61,12 +61,36 @@ async def import_unified_endpoint(
     mode: Literal["preview", "commit"] = Query(default="preview"),
     file: UploadFile = File(...),
     product_overrides: str | None = Form(default=None),
+    include_hidden_sheets: bool = Form(default=False),
+    selected_hidden_sheets: str | None = Form(default=None),
     ctx: tuple[User, Tenant] = Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
     user, tenant = ctx
     content = await file.read(MAX_UPLOAD_BYTES + 1)
-    analysis = analyze_unified_workbook(file.filename or "", content)
+    hidden_sheet_list: list[str] = []
+    if selected_hidden_sheets:
+        try:
+            parsed_hidden = json.loads(selected_hidden_sheets)
+            if isinstance(parsed_hidden, list):
+                hidden_sheet_list = [str(s) for s in parsed_hidden if isinstance(s, str) and s.strip()]
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=422, detail="Formato inválido en hojas ocultas seleccionadas."
+            ) from exc
+
+    existing_skus = {
+        str(sku).strip().upper()
+        for (sku,) in db.query(Product.sku).filter_by(tenant_id=tenant.id).all()
+        if sku
+    }
+    analysis = analyze_unified_workbook(
+        file.filename or "",
+        content,
+        include_hidden_sheets=include_hidden_sheets,
+        selected_hidden_sheets=hidden_sheet_list,
+        existing_skus=existing_skus,
+    )
     if mode == "preview":
         response.status_code = 200
         return {**analysis, "mode": "preview"}
@@ -166,7 +190,11 @@ async def import_unified_endpoint(
             target_final_stock = None
 
         matched_prod = existing_by_sku.get(sku_key)
-        if not matched_prod and sku_key.startswith("AUTO-") and name_cf in existing_by_name:
+        if (
+            not matched_prod
+            and (item.get("sku_auto") or sku_key.startswith("AUTO-"))
+            and name_cf in existing_by_name
+        ):
             matched_prod = existing_by_name[name_cf]
 
         if matched_prod:

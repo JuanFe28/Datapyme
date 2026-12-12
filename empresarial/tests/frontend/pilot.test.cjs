@@ -234,3 +234,86 @@ test('unified preview inputs allow exact COP multiples like 6950 or 50 and fract
   assert.match(rows[0].innerHTML, /value="6950"/);
   assert.doesNotMatch(rows[0].innerHTML, /step="100"/);
 });
+
+test('initInventoryChart builds horizontal chart with real product names and renders hidden sheets checkboxes', () => {
+  let chartConfig = null;
+  class FakeChart {
+    constructor(_ctx, cfg) {
+      chartConfig = cfg;
+    }
+    destroy() {}
+  }
+  const hiddenList = {
+    children: [],
+    innerHTML: '',
+    appendChild(node) {
+      this.children.push(node);
+    },
+  };
+  const hiddenBox = { style: { display: 'none' } };
+  const hiddenMsg = { textContent: '' };
+  const elems = new Map([
+    ['inventoryStockChart', {}],
+    ['inv-chart-subtitle', { textContent: '' }],
+    ['unified-import-summary-panel', { style: {} }],
+    ['unified-analysis-banner', { innerHTML: '' }],
+    ['unified-hidden-sheets-box', hiddenBox],
+    ['unified-hidden-sheets-msg', hiddenMsg],
+    ['unified-hidden-sheets-list', hiddenList],
+    ['unified-products-preview-wrap', { style: {} }],
+    ['unified-products-tbody', { innerHTML: '', appendChild() {} }],
+    ['unified-sales-preview-wrap', { style: {} }],
+    ['unified-sales-tbody', { innerHTML: '', appendChild() {} }],
+  ]);
+  const makeNode = (tag) => ({
+    tagName: tag,
+    className: '',
+    children: [],
+    appendChild(c) {
+      this.children.push(c);
+    },
+  });
+  const ctx = vm.createContext({
+    Intl,
+    Chart: FakeChart,
+    window: { location: { pathname: '/dashboard' }, Chart: FakeChart },
+    document: {
+      addEventListener() {},
+      querySelectorAll: () => [],
+      getElementById: (id) => elems.get(id) || null,
+      createElement: (tag) => makeNode(tag),
+    },
+  });
+  vm.runInContext(script, ctx);
+  vm.runInContext(
+    `dashboardData = {
+      products: [
+        { sku: 'TEC-001', name: 'Cargador Rapido Tipo C', category: 'Tecnología', stock_qty: '0.000', min_stock: '2.000', cost_price: '12000', unit: 'und' },
+        { sku: 'MAQ-001', name: 'Labial Mate Largo', category: 'Maquillaje', stock_qty: '1.000', min_stock: '3.000', cost_price: '8000', unit: 'und' },
+        { sku: 'PAP-001', name: 'Cuaderno Argollado', category: 'Papelería', stock_qty: '10.000', min_stock: '2.000', cost_price: '5000', unit: 'und' }
+      ]
+    };
+    initInventoryChart();`,
+    ctx
+  );
+  assert.equal(chartConfig.options.indexAxis, 'y');
+  assert.deepEqual(Array.from(chartConfig.data.labels), ['Cargador Rapido Tipo C', 'Labial Mate Largo']);
+  assert.deepEqual(Array.from(chartConfig.data.datasets[0].backgroundColor), ['#DC2626', '#D97706']);
+  assert.equal(chartConfig.options.scales.x.ticks.precision, 0);
+
+  vm.runInContext(
+    `renderUnifiedSummaryPanel({
+      products: [],
+      sales: [],
+      total_sales_cop: '0',
+      hidden_sheets: ['Hoja Oculta A', 'Hoja Oculta B'],
+      selected_hidden_sheets: ['Hoja Oculta A']
+    });`,
+    ctx
+  );
+  assert.equal(hiddenBox.style.display, 'block');
+  assert.equal(hiddenList.children.length, 2);
+  assert.equal(hiddenList.children[0].children[0].value, 'Hoja Oculta A');
+  assert.equal(hiddenList.children[0].children[0].checked, true);
+  assert.equal(hiddenList.children[1].children[0].checked, false);
+});

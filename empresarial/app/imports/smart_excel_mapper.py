@@ -301,6 +301,376 @@ CANONICAL_PRODUCT_ALIASES: dict[str, str] = {
     "adicionales": "Adicional",
 }
 
+_CATEGORY_SKU_CATALOG: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "Tecnología",
+        "TEC",
+        (
+            "tecnolog",
+            "cargador",
+            "cable",
+            "usb",
+            "tipo c",
+            "lightning",
+            "audifono",
+            "auricular",
+            "manos libres",
+            "mouse",
+            "teclado",
+            "parlante",
+            "adaptador",
+            "funda",
+            "protector pantalla",
+            "vidrio templado",
+            "hidrogel",
+            "memoria",
+            "pendrive",
+            "micro sd",
+            "smartwatch",
+            "reloj inteligente",
+            "powerbank",
+            "power bank",
+            "bateria",
+            "microfono",
+            "camara",
+            "hdmi",
+            "bluetooth",
+            "celular",
+            "telefono",
+            "computador",
+            "portatil",
+            "tablet",
+            "tripode",
+            "aro de luz",
+            "router",
+            "hub",
+            "soporte celular",
+            "control remoto",
+            "diadema gamer",
+        ),
+    ),
+    (
+        "Maquillaje",
+        "MAQ",
+        (
+            "maquillaj",
+            "labial",
+            "rubor",
+            "sombra",
+            "sombras",
+            "delineador",
+            "pestanina",
+            "mascara de pestanas",
+            "corrector",
+            "brocha",
+            "polvo compacto",
+            "polvo suelto",
+            "base mate",
+            "base liquida",
+            "base de maquillaje",
+            "brillo",
+            "gloss",
+            "iluminador",
+            "fijador",
+            "contorno",
+            "primer",
+            "esponja",
+            "blender",
+            "borla",
+            "encrespador",
+            "cejas",
+            "paleta",
+            "tinta de labios",
+            "lapiz labial",
+            "lapiz de ojos",
+            "lapiz de cejas",
+            "shimmer",
+            "pestana",
+            "pestanas",
+            "rimel",
+            "tintura",
+            "betun cejas",
+        ),
+    ),
+    (
+        "Cuidado Personal",
+        "PER",
+        (
+            "cuidado personal",
+            "perfumeria",
+            "perfume",
+            "fragancia",
+            "splash",
+            "locion",
+            "crema",
+            "micelar",
+            "agua micelar",
+            "mascarilla",
+            "colageno",
+            "serum",
+            "exfoliante",
+            "shampoo",
+            "acondicionador",
+            "gel",
+            "panito",
+            "panitos",
+            "toallita",
+            "desmaquillante",
+            "bloqueador",
+            "protector solar",
+            "jabon",
+            "mantequilla corporal",
+            "body mist",
+            "velo facial",
+            "parche",
+            "parches",
+            "termoprotector",
+            "tratamiento capilar",
+            "aceite corporal",
+        ),
+    ),
+    (
+        "Papelería",
+        "PAP",
+        (
+            "papeler",
+            "miscelanea",
+            "cuaderno",
+            "lapicero",
+            "esfero",
+            "resaltador",
+            "carpeta",
+            "cartulina",
+            "pegante",
+            "colbon",
+            "tijera",
+            "borrador",
+            "regla",
+            "marcador",
+            "libreta",
+            "block",
+            "cinta adhesiva",
+            "grapadora",
+            "tempera",
+            "colores",
+            "plastilina",
+            "agenda",
+            "sacapuntas",
+            "archivador",
+            "folder",
+            "sobre",
+            "corrector liquido",
+            "lapiz escolar",
+            "lapiz hb",
+        ),
+    ),
+    (
+        "Ropa y Prendas",
+        "ROP",
+        (
+            "ropa",
+            "prenda",
+            "pijama",
+            "camisa",
+            "camiseta",
+            "pantalon",
+            "blusa",
+            "short",
+            "capri",
+            "vestido",
+            "chaqueta",
+            "media",
+            "medias",
+            "calcetin",
+            "sudadera",
+            "billetera",
+            "bolso",
+            "cartera",
+        ),
+    ),
+    (
+        "Ferretería",
+        "FER",
+        (
+            "ferreter",
+            "taladro",
+            "martillo",
+            "tornillo",
+            "tuerca",
+            "clavo",
+            "pintura",
+            "llave",
+            "destornillador",
+            "alicate",
+            "pegamento",
+            "cemento",
+            "tubo",
+            "broca",
+            "cinta aislante",
+            "bombillo",
+        ),
+    ),
+    (
+        "Alimentos y Bebidas",
+        "ALI",
+        (
+            "alimento",
+            "bebida",
+            "cafe",
+            "panela",
+            "galleta",
+            "chocolate",
+            "jugo",
+            "gaseosa",
+            "snack",
+            "dulce",
+            "postre",
+            "harina",
+            "arroz",
+            "waffle",
+            "helado",
+        ),
+    ),
+    (
+        "Hogar",
+        "HOG",
+        (
+            "hogar",
+            "organizador",
+            "vaso",
+            "termo",
+            "taza",
+            "plato",
+            "olla",
+            "sarten",
+            "toalla",
+            "sabana",
+            "almohada",
+            "lampara",
+        ),
+    ),
+    (
+        "Accesorios",
+        "ACC",
+        (
+            "accesorio",
+            "arete",
+            "collar",
+            "pulsera",
+            "anillo",
+            "gafa",
+            "lente",
+            "diadema",
+            "mona",
+            "pinza",
+            "hebilla",
+            "estuche",
+        ),
+    ),
+)
+
+_GENERIC_CONTAINER_NAMES = {
+    "general",
+    "inventario",
+    "catalogo",
+    "catalogo_general",
+    "productos",
+    "producto",
+    "ventas",
+    "venta",
+    "flujo",
+    "datos",
+    "resumen",
+    "resumen_comercial",
+    "hoja",
+    "hoja1",
+    "hoja_1",
+    "hoja_principal",
+    "sheet1",
+    "sheet_1",
+    "sin_categoria",
+    "varios",
+}
+
+_MONTH_ONLY_RE = re.compile(
+    r"^(?:mes_de_)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|se[pt]*iembre|octubre|noviembre|diciembre)(?:_\d{4})?$"
+)
+
+
+def _prefix_from_label(label: str) -> str:
+    norm = re.sub(r"[^a-z]", "", normalize_text(label))
+    if len(norm) >= 3:
+        return norm[:3].upper()
+    return (norm.upper() + "XXX")[:3] if norm else "GEN"
+
+
+def _match_category_catalog(text_norm: str) -> tuple[str, str] | None:
+    if not text_norm:
+        return None
+    padded = text_norm.replace("_", " ")
+    best_cat: str | None = None
+    best_prefix: str | None = None
+    best_score = 0
+    for cat_name, prefix, keywords in _CATEGORY_SKU_CATALOG:
+        score = 0
+        for kw in keywords:
+            if re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?:e?s)?(?![a-z0-9])", padded):
+                score += 2 if " " in kw else 1
+        if score > best_score:
+            best_score = score
+            best_cat = cat_name
+            best_prefix = prefix
+    if best_cat and best_prefix:
+        return best_cat, best_prefix
+    return None
+
+
+def infer_category_and_sku_prefix(
+    product_name: str,
+    explicit_category: str = "",
+    sheet_name: str = "",
+    filename: str = "",
+) -> tuple[str, str]:
+    """
+    Deduce categoría comercial y prefijo de SKU de 3 letras (ej. TEC, MAQ, PAP)
+    en Python determinista sin IA externa.
+    """
+    exp_clean = _clean_header_label(explicit_category)
+    exp_norm = normalize_text(exp_clean)
+    if exp_clean and exp_norm not in _GENERIC_CONTAINER_NAMES:
+        matched = _match_category_catalog(exp_norm)
+        if matched:
+            return matched[0], matched[1]
+        return exp_clean[:90], _prefix_from_label(exp_clean)
+
+    name_norm = normalize_text(product_name)
+    sheet_norm = normalize_text(sheet_name)
+    file_norm = normalize_text(Path(filename).stem if filename else "")
+
+    is_thematic_sheet = (
+        bool(sheet_norm)
+        and sheet_norm not in _GENERIC_CONTAINER_NAMES
+        and not _MONTH_ONLY_RE.fullmatch(sheet_norm)
+    )
+    sheet_match = _match_category_catalog(sheet_norm) if is_thematic_sheet else None
+    file_match = _match_category_catalog(file_norm)
+    name_match = _match_category_catalog(name_norm)
+
+    if name_match:
+        # Desambiguar términos compartidos (ej. "base" o "tinta") si el nombre solo aporta coincidencia leve y la hoja es temática
+        if name_norm in ("base", "tinta", "lapiz", "gel", "pinza", "protector") and sheet_match:
+            return sheet_match
+        return name_match
+
+    if sheet_match:
+        return sheet_match
+    if is_thematic_sheet and len(sheet_norm) >= 3:
+        clean_sheet_title = _clean_header_label(sheet_name)[:90]
+        return clean_sheet_title, _prefix_from_label(clean_sheet_title)
+    if file_match:
+        return file_match
+    return "General", "GEN"
+
 
 def _is_ignored_sheet(sheet_name: str, matrix: list[list[Any]]) -> bool:
     norm_s = normalize_text(sheet_name)
@@ -465,10 +835,13 @@ def inspect_workbook(
     filename: str,
     content: bytes,
     target_sheet: str | None = None,
+    *,
+    include_hidden_sheets: bool = False,
+    selected_hidden_sheets: list[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """
     Inspecciona un archivo .xlsx o .csv:
-    1. Lee todas las hojas.
+    1. Lee todas las hojas visibles (y ocultas solo si se solicitan explícitamente).
     2. Detecta automáticamente la fila de encabezado en las primeras 15 filas.
     3. Auto-mapea las columnas usando sinónimos comerciales.
     4. Extrae previsualización de las primeras 3 filas de datos.
@@ -485,6 +858,7 @@ def inspect_workbook(
         raise HTTPException(status_code=413, detail="El archivo supera el límite de 5 MB.")
 
     sheets: list[str] = []
+    hidden_sheets: list[str] = []
     raw_matrix: list[list[Any]] = []
 
     if ext == ".csv":
@@ -509,9 +883,30 @@ def inspect_workbook(
             raise HTTPException(status_code=422, detail="Archivo XLSX corrupto.") from exc
 
         wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
-        sheets = list(wb.sheetnames)
-        if not sheets:
+        all_sheetnames = list(wb.sheetnames)
+        if not all_sheetnames:
+            wb.close()
             raise HTTPException(status_code=422, detail="El libro de Excel no contiene hojas.")
+
+        selected_hidden_norm = {
+            normalize_text(str(x)) for x in (selected_hidden_sheets or []) if str(x).strip()
+        }
+        visible_sheets = [
+            s for s in all_sheetnames if getattr(wb[s], "sheet_state", "visible") == "visible"
+        ]
+        hidden_sheets = [
+            s for s in all_sheetnames if getattr(wb[s], "sheet_state", "visible") != "visible"
+        ]
+        sheets = [
+            s
+            for s in all_sheetnames
+            if s in visible_sheets
+            or include_hidden_sheets
+            or normalize_text(s) in selected_hidden_norm
+            or (target_sheet and s == target_sheet)
+        ]
+        if not sheets:
+            sheets = all_sheetnames
 
         def _read_ws_head(ws_obj) -> list[list[Any]]:
             mat: list[list[Any]] = []
@@ -521,7 +916,7 @@ def inspect_workbook(
                     break
             return mat
 
-        if target_sheet and target_sheet in sheets:
+        if target_sheet and target_sheet in all_sheetnames:
             selected_sheet = target_sheet
             raw_matrix = _read_ws_head(wb[selected_sheet])
         else:
@@ -654,6 +1049,7 @@ def inspect_workbook(
     return {
         "filename": filename,
         "sheets": sheets,
+        "hidden_sheets": hidden_sheets,
         "selected_sheet": selected_sheet,
         "sheet_kind": "sales" if is_sales_sheet else "products",
         "header_row_index": best_row_idx + 1,  # 1-indexed para humanos
@@ -1277,12 +1673,19 @@ def _is_ignored_summary_row(raw_text: str) -> bool:
     )
 
 
-def analyze_unified_workbook(filename: str, content: bytes) -> dict[str, Any]:
+def analyze_unified_workbook(
+    filename: str,
+    content: bytes,
+    *,
+    include_hidden_sheets: bool = False,
+    selected_hidden_sheets: list[str] | set[str] | None = None,
+    existing_skus: set[str] | None = None,
+) -> dict[str, Any]:
     """
     Analizador unificado 100% determinista para cualquier Excel (.xlsx) o CSV.
     - Desambigua Valor compra vs Venta vs Ganancia vs Ventas vs stock.
     - Soporta múltiples tablas apiladas, filas repetidas, continuaciones vacías y grupos de variantes.
-    - Conserva nombres con '/' o 'x N' intactos en catálogos estructurados y desglosa combos en flujos simples.
+    - Omite hojas ocultas por defecto salvo selección explícita, y genera SKUs temáticos (TEC-001, MAQ-001, etc.).
     """
     if not filename:
         raise HTTPException(status_code=422, detail="Nombre de archivo requerido.")
@@ -1295,10 +1698,17 @@ def analyze_unified_workbook(filename: str, content: bytes) -> dict[str, Any]:
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="El archivo supera el límite de 5 MB.")
 
+    selected_hidden_norm = {
+        normalize_text(str(x)) for x in (selected_hidden_sheets or []) if str(x).strip()
+    }
+    visible_sheets: list[str] = []
+    hidden_sheets: list[str] = []
+    active_hidden_sheets: list[str] = []
     sheets_matrices: list[tuple[str, list[list[Any]]]] = []
     if ext == ".csv":
         from app.imports.batch_importer import read_csv_matrix
 
+        visible_sheets.append("Hoja Principal")
         sheets_matrices.append(("Hoja Principal", read_csv_matrix(content)))
     else:
         if not content.startswith(b"PK\x03\x04"):
@@ -1320,6 +1730,14 @@ def analyze_unified_workbook(filename: str, content: bytes) -> dict[str, Any]:
             raise HTTPException(status_code=422, detail="El libro de Excel no contiene hojas.")
         for s_name in wb.sheetnames:
             ws = wb[s_name]
+            is_hidden = getattr(ws, "sheet_state", "visible") != "visible"
+            if is_hidden:
+                hidden_sheets.append(s_name)
+                if not include_hidden_sheets and normalize_text(s_name) not in selected_hidden_norm:
+                    continue
+                active_hidden_sheets.append(s_name)
+            else:
+                visible_sheets.append(s_name)
             matrix: list[list[Any]] = []
             for row in ws.iter_rows(values_only=True):
                 matrix.append(list(row))
@@ -1337,7 +1755,8 @@ def analyze_unified_workbook(filename: str, content: bytes) -> dict[str, Any]:
     units_sold_by_name: dict[str, Decimal] = defaultdict(Decimal)
     pending_structured_rows: list[dict[str, Any]] = []
     pending_sale_rows: list[dict[str, Any]] = []
-    auto_sku_seq = 1
+    existing_skus_upper = {str(s).strip().upper() for s in (existing_skus or set()) if str(s).strip()}
+    prefix_seq: dict[str, int] = defaultdict(lambda: 1)
     sale_seq = 1
 
     def cell(row: list[Any], idx_map: dict[str, int], key: str) -> Any:
@@ -1361,7 +1780,6 @@ def analyze_unified_workbook(filename: str, content: bytes) -> dict[str, Any]:
         accumulate_stock: bool = False,
         stock_is_remaining: bool = False,
     ) -> dict[str, Any]:
-        nonlocal auto_sku_seq
         clean_name = canonicalize_product_name(name_raw, seen_canonical)
         clean_sku = _clean_unified_text(sku_raw, 64).upper()
         name_key = normalize_text(clean_name)
@@ -1395,16 +1813,28 @@ def analyze_unified_workbook(filename: str, content: bytes) -> dict[str, Any]:
                 prod["stock_is_remaining"] = True
             return prod
 
-        if not clean_sku:
-            while f"AUTO-{auto_sku_seq:04d}" in products_by_key:
-                auto_sku_seq += 1
-            clean_sku = f"AUTO-{auto_sku_seq:04d}"
-            auto_sku_seq += 1
+        inferred_category, sku_prefix = infer_category_and_sku_prefix(
+            clean_name or name_raw,
+            category,
+            sheet_name,
+            filename,
+        )
+        is_auto_sku = not clean_sku
+        if is_auto_sku:
+            seq = prefix_seq[sku_prefix]
+            while (
+                f"{sku_prefix}-{seq:03d}" in products_by_key
+                or f"{sku_prefix}-{seq:03d}" in existing_skus_upper
+            ):
+                seq += 1
+            clean_sku = f"{sku_prefix}-{seq:03d}"
+            prefix_seq[sku_prefix] = seq + 1
 
         prod_entry = {
             "sku": clean_sku,
+            "sku_auto": is_auto_sku,
             "name": clean_name or clean_sku,
-            "category": _clean_unified_text(category, 90) or "General",
+            "category": _clean_unified_text(inferred_category, 90) or "General",
             "unit": normalize_unit_of_measure(unit),
             "cost_price": cost_price,
             "sale_price": sale_price,
@@ -1955,6 +2385,10 @@ def analyze_unified_workbook(filename: str, content: bytes) -> dict[str, Any]:
     return {
         "filename": filename,
         "sheets": [name for name, _ in sheets_matrices],
+        "visible_sheets": visible_sheets,
+        "hidden_sheets": hidden_sheets,
+        "selected_hidden_sheets": active_hidden_sheets,
+        "include_hidden_sheets": include_hidden_sheets,
         "products_count": len(serialized_products),
         "sales_count": len(sales_list),
         "total_sales_cop": total_str,

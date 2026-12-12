@@ -444,3 +444,192 @@ def test_unified_seven_col_remaining_stock_and_sale_price_overrides(tmp_path):
             s.query(InventoryMovement).filter(InventoryMovement.movement_type == "adjustment_out").all()
         )
         assert len(adjs) == 0
+
+
+def test_unified_import_selective_hidden_sheets_and_no_sku_collision(client):
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "legal_name": "Comercio Hojas Ocultas QA",
+            "subsector": "minimercado",
+            "email": "hidden.sku.qa@example.test",
+            "full_name": "Usuario QA",
+            "password": "ClaveOculta2026!",
+            "accept_data_policy": True,
+            "accept_terms_mvp": True,
+            "diagnosis": {"M10": [], "M12": [], "M17": "Inventario"},
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Crear previamente TEC-001 para confirmar que el importador evita colisiones y continua en TEC-002
+    p_prev = client.post(
+        "/api/products",
+        headers=headers,
+        json={
+            "sku": "TEC-001",
+            "name": "Cable Existente",
+            "category": "Tecnología",
+            "unit": "und",
+            "cost_price": "5000",
+            "sale_price": "10000",
+            "vat_rate": "0",
+            "initial_stock": "4",
+            "min_stock": "1",
+        },
+    )
+    assert p_prev.status_code == 201
+
+    wb = openpyxl.Workbook()
+    ws_vis = wb.active
+    ws_vis.title = "Septiembre"
+    ws_vis.append(["Cantidad", "Articulo", "Valor compra", "Venta", "stock"])
+    ws_vis.append([1, "Cargador Pared USB", 12000, 22000, 1])
+
+    ws_hid1 = wb.create_sheet("Maquillaje Extra")
+    ws_hid1.sheet_state = "hidden"
+    ws_hid1.append(["Cantidad", "Articulo", "Valor compra", "Venta", "stock"])
+    ws_hid1.append([1, "Labial Mate Nuevo", 7500, 14000, 2])
+
+    ws_hid2 = wb.create_sheet("Archivo Borrador")
+    ws_hid2.sheet_state = "hidden"
+    ws_hid2.append(["Cantidad", "Articulo", "Valor compra", "Venta", "stock"])
+    ws_hid2.append([1, "Borrador Escolar", 800, 2000, 5])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    raw = buf.getvalue()
+
+    prev = client.post(
+        "/api/imports/unified?mode=preview",
+        headers=headers,
+        files={
+            "file": (
+                "mixto.xlsx",
+                raw,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert prev.status_code == 200
+    assert prev.json()["hidden_sheets"] == ["Maquillaje Extra", "Archivo Borrador"]
+    assert prev.json()["products_count"] == 1
+    assert prev.json()["products"][0]["sku"] == "TEC-002"
+
+    commit = client.post(
+        "/api/imports/unified?mode=commit",
+        headers=headers,
+        data={"selected_hidden_sheets": json.dumps(["Maquillaje Extra"])},
+        files={
+            "file": (
+                "mixto.xlsx",
+                raw,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert commit.status_code == 201, commit.text
+    assert commit.json()["products_created"] == 2
+    by_name = {p["name"]: p for p in client.get("/api/products", headers=headers).json()}
+    assert by_name["Cargador Pared USB"]["sku"] == "TEC-002"
+    assert by_name["Labial Mate Nuevo"]["sku"] == "MAQ-001"
+    assert "Borrador Escolar" not in by_name
+
+
+def test_dashboard_inventory_and_sales_pagination_filtering_and_sorting(client):
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "legal_name": "Comercio Paginacion Filtros QA",
+            "subsector": "minimercado",
+            "email": "pag.filtros@example.test",
+            "full_name": "Admin Filtros",
+            "password": "ClavePaginacion2026!",
+            "accept_data_policy": True,
+            "accept_terms_mvp": True,
+            "diagnosis": {"M10": [], "M12": [], "M17": "Inventario"},
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Crear 28 productos sinteticos en 3 categorias y distintos estados de stock/precio
+    created_ids = []
+    for i in range(1, 29):
+        if i <= 10:
+            cat, prefix = "Tecnología", "TEC"
+        elif i <= 20:
+            cat, prefix = "Maquillaje", "MAQ"
+        else:
+            cat, prefix = "Papelería", "PAP"
+        stock = "0" if i == 1 else ("1" if i == 2 else str(i + 2))
+        r = client.post(
+            "/api/products",
+            headers=headers,
+            json={
+                "sku": f"{prefix}-{i:03d}",
+                "name": f"Articulo Sintetico {29 - i:02d}",
+                "category": cat,
+                "unit": "und",
+                "cost_price": str(1000 * i),
+                "sale_price": str(2000 * i),
+                "vat_rate": "0",
+                "initial_stock": stock,
+                "min_stock": "2",
+            },
+        )
+        assert r.status_code == 201, r.text
+        created_ids.append(r.json()["id"])
+
+    # Crear 26 ventas historicas con metodos de pago y montos variados
+    rows_csv = ["sale_number,occurred_at,sku,quantity,unit_price,unit_cost,vat_rate,payment_method"]
+    for idx in range(1, 27):
+        pay = "transfer" if idx % 2 == 0 else "cash"
+        rows_csv.append(
+            f"HIST-{idx:03d},2026-08-{(idx % 28) + 1:02d},TEC-005,1,{1000 * idx},5000,0,{pay}"
+        )
+    imp = client.post(
+        "/api/imports/historical-sales?mode=commit",
+        headers=headers,
+        files={"file": ("ventas_hist.csv", "\n".join(rows_csv).encode(), "text/csv")},
+    )
+    assert imp.status_code == 201, imp.text
+
+    # Paginacion de Inventarios (25 por pagina) y botones numericos
+    p1 = client.get("/dashboard?inv_page=1&inv_sort=sku_asc", headers=headers)
+    p2 = client.get("/dashboard?inv_page=2&inv_sort=sku_asc", headers=headers)
+    assert p1.status_code == p2.status_code == 200
+    inv1 = p1.text.split('id="section-inventory"', 1)[1].split('id="section-sales"', 1)[0]
+    inv2 = p2.text.split('id="section-inventory"', 1)[1].split('id="section-sales"', 1)[0]
+    assert "25 de 28 productos" in inv1
+    assert "26–28 de 28 productos" in inv2
+    assert 'aria-current="page">1<' in inv1
+    assert 'aria-current="page">2<' in inv2
+    # Orden por SKU asc: MAQ-011..MAQ-020, PAP-021..PAP-028 van primero que TEC-*
+    assert inv1.index("MAQ-011") < inv1.index("PAP-021") < inv1.index("TEC-001")
+
+    # Filtro por categoria, estado agotado y orden alfabetico/precio
+    f_cat = client.get("/dashboard?inv_cat=Maquillaje&inv_sort=price_desc", headers=headers)
+    sec_cat = f_cat.text.split('id="section-inventory"', 1)[1].split('id="section-sales"', 1)[0]
+    assert "10 de 10 productos" in sec_cat
+    assert sec_cat.index("MAQ-020") < sec_cat.index("MAQ-011")
+
+    f_out = client.get("/dashboard?inv_status=out", headers=headers)
+    sec_out = f_out.text.split('id="section-inventory"', 1)[1].split('id="section-sales"', 1)[0]
+    assert "1 de 1 productos" in sec_out
+    assert "TEC-001" in sec_out
+
+    f_alpha = client.get("/dashboard?inv_sort=name_asc", headers=headers)
+    sec_alpha = f_alpha.text.split('id="section-inventory"', 1)[1].split('id="section-sales"', 1)[0]
+    assert sec_alpha.index("Articulo Sintetico 01") < sec_alpha.index("Articulo Sintetico 25")
+
+    # Filtros, ordenamiento y salto numerico en Ventas
+    s_pag = client.get("/dashboard?sales_page=2&sales_sort=total_desc", headers=headers)
+    sec_sales = s_pag.text.split('id="section-sales"', 1)[1].split('id="section-forecast"', 1)[0]
+    assert "26–26 de 26 ventas" in sec_sales
+    assert 'aria-current="page">2<' in sec_sales
+
+    s_cash = client.get("/dashboard?sales_payment=cash&sales_sort=total_desc", headers=headers)
+    sec_cash = s_cash.text.split('id="section-sales"', 1)[1].split('id="section-forecast"', 1)[0]
+    assert "13 de 13 ventas" in sec_cash

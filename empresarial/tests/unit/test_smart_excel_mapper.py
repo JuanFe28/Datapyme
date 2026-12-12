@@ -236,3 +236,73 @@ def test_repeated_rows_unsplit_structured_names_stacked_headers_variants_and_ski
     assert by_name["Bolsita Sorpresa"]["sale_price"] == "7000.00"
     # Solo se registraron las ventas reales de Resumen Comercial (no se fabricaron ventas de Catalogo General)
     assert analysis["sales_count"] == 4
+
+
+def test_thematic_sku_category_inference_and_existing_sku_collision_avoidance():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Catalogo Mixto"
+    ws.append(["Cantidad", "Articulo", "Valor compra", "Venta", "stock"])
+    ws.append([1, "Cargador Rapido USB", 12000, 22000, 1])
+    ws.append([1, "Labial Mate Rojo", 8000, 15000, 1])
+    ws.append([1, "Cuaderno Argollado 100h", 5000, 9500, 1])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    raw = buf.getvalue()
+
+    res = analyze_unified_workbook("inventario_mixto.xlsx", raw)
+    by_name = {p["name"]: p for p in res["products"]}
+    assert by_name["Cargador Rapido USB"]["sku"] == "TEC-001"
+    assert by_name["Cargador Rapido USB"]["category"] == "Tecnología"
+    assert by_name["Labial Mate Rojo"]["sku"] == "MAQ-001"
+    assert by_name["Labial Mate Rojo"]["category"] == "Maquillaje"
+    assert by_name["Cuaderno Argollado 100h"]["sku"] == "PAP-001"
+    assert by_name["Cuaderno Argollado 100h"]["category"] == "Papelería"
+
+    res_next = analyze_unified_workbook(
+        "inventario_mixto.xlsx",
+        raw,
+        existing_skus={"TEC-001", "MAQ-001"},
+    )
+    next_by_name = {p["name"]: p for p in res_next["products"]}
+    assert next_by_name["Cargador Rapido USB"]["sku"] == "TEC-002"
+    assert next_by_name["Labial Mate Rojo"]["sku"] == "MAQ-002"
+    assert next_by_name["Cuaderno Argollado 100h"]["sku"] == "PAP-001"
+
+
+def test_hidden_sheets_excluded_by_default_and_selectively_included():
+    wb = openpyxl.Workbook()
+    ws_vis = wb.active
+    ws_vis.title = "Septiembre"
+    ws_vis.append(["Cantidad", "Articulo", "Valor compra", "Venta", "stock"])
+    ws_vis.append([1, "Cargador Portatil", 15000, 28000, 1])
+
+    ws_hid1 = wb.create_sheet("Maquillaje Oculto")
+    ws_hid1.sheet_state = "hidden"
+    ws_hid1.append(["Cantidad", "Articulo", "Valor compra", "Venta", "stock"])
+    ws_hid1.append([1, "Rubor Polvo", 7000, 14000, 1])
+
+    ws_hid2 = wb.create_sheet("Papeleria Archivo")
+    ws_hid2.sheet_state = "hidden"
+    ws_hid2.append(["Cantidad", "Articulo", "Valor compra", "Venta", "stock"])
+    ws_hid2.append([1, "Lapicero Azul", 1000, 2500, 1])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    raw = buf.getvalue()
+
+    default_res = analyze_unified_workbook("archivo_oculto.xlsx", raw)
+    assert default_res["hidden_sheets"] == ["Maquillaje Oculto", "Papeleria Archivo"]
+    assert default_res["visible_sheets"] == ["Septiembre"]
+    assert default_res["products_count"] == 1
+    assert default_res["products"][0]["name"] == "Cargador Portatil"
+
+    sel_res = analyze_unified_workbook(
+        "archivo_oculto.xlsx",
+        raw,
+        selected_hidden_sheets=["Maquillaje Oculto"],
+    )
+    assert sel_res["selected_hidden_sheets"] == ["Maquillaje Oculto"]
+    assert sel_res["products_count"] == 2
+    assert {p["name"] for p in sel_res["products"]} == {"Cargador Portatil", "Rubor Polvo"}

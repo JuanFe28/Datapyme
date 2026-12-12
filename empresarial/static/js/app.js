@@ -380,9 +380,24 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  if (dashboardData.initial_section === 'section-sales') {
-    switchModuleSection('section-sales', { animate: false });
+  if (dashboardData.initial_section && dashboardData.initial_section !== 'section-home') {
+    switchModuleSection(dashboardData.initial_section, { animate: false });
   }
+
+  document.querySelectorAll('[data-jump-section]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      const targetId = btn.getAttribute('data-jump-section');
+      if (targetId) switchModuleSection(targetId);
+    });
+  });
+
+  document.querySelectorAll('.inv-chart-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-inv-chart-mode') || 'alerts';
+      initInventoryChart(mode);
+    });
+  });
 
   // Conectar botones que abren drawers
   document.querySelectorAll('[data-open-drawer]').forEach((btn) => {
@@ -986,14 +1001,69 @@ function initSalesChart(initialRange = '30D') {
   });
 }
 
-function initInventoryChart() {
+function initInventoryChart(requestedMode = 'auto') {
   const ctx = document.getElementById('inventoryStockChart');
   if (!ctx || !window.Chart) return;
 
-  const topProds = getProductsCatalog().slice(0, 8);
-  const labels = topProds.map((p) => p.sku || 'SKU');
-  const stockData = topProds.map((p) => parseFloat(p.stock_qty) || 0);
-  const minData = topProds.map((p) => parseFloat(p.min_stock) || 0);
+  const catalog = getProductsCatalog();
+  const realCatalog = catalog.filter((p) => !p.is_training_data);
+  const sourceProds = realCatalog.length ? realCatalog : catalog;
+
+  const alertProds = sourceProds
+    .filter((p) => (parseFloat(p.stock_qty) || 0) <= (parseFloat(p.min_stock) || 0))
+    .sort((a, b) => {
+      const sa = parseFloat(a.stock_qty) || 0;
+      const sb = parseFloat(b.stock_qty) || 0;
+      if (sa !== sb) return sa - sb;
+      return ((parseFloat(b.min_stock) || 0) - sb) - ((parseFloat(a.min_stock) || 0) - sa);
+    });
+
+  const topStockProds = sourceProds
+    .slice()
+    .sort((a, b) => {
+      const valA = (parseFloat(a.stock_qty) || 0) * (parseFloat(a.cost_price) || 0);
+      const valB = (parseFloat(b.stock_qty) || 0) * (parseFloat(b.cost_price) || 0);
+      if (valB !== valA) return valB - valA;
+      return (parseFloat(b.stock_qty) || 0) - (parseFloat(a.stock_qty) || 0);
+    });
+
+  let activeMode = requestedMode === 'top_stock' ? 'top_stock' : 'alerts';
+  if (requestedMode === 'auto' && !alertProds.length) {
+    activeMode = 'top_stock';
+  }
+  const chosenProds = (activeMode === 'alerts' && alertProds.length ? alertProds : topStockProds).slice(0, 10);
+
+  document.querySelectorAll?.('.inv-chart-mode-btn')?.forEach((btn) => {
+    const isMatch = btn.getAttribute('data-inv-chart-mode') === activeMode;
+    btn.classList.toggle('active', isMatch);
+  });
+  const subEl = document.getElementById('inv-chart-subtitle');
+  if (subEl) {
+    subEl.textContent =
+      activeMode === 'alerts'
+        ? (alertProds.length
+            ? `Mostrando ${chosenProds.length} productos prioritarios por agotar o en alerta de mínimo.`
+            : 'Sin alertas críticas de quiebre: mostrando productos con mayor capital en bodega.')
+        : `Mostrando los ${chosenProds.length} productos con mayor capital o existencias disponibles.`;
+  }
+
+  if (inventoryChart && typeof inventoryChart.destroy === 'function') {
+    inventoryChart.destroy();
+  }
+
+  const labels = chosenProds.map((p) => {
+    const name = String(p.name || p.sku || 'Producto').trim();
+    return name.length > 26 ? `${name.slice(0, 25)}...` : name;
+  });
+  const stockData = chosenProds.map((p) => parseFloat(p.stock_qty) || 0);
+  const minData = chosenProds.map((p) => parseFloat(p.min_stock) || 0);
+  const barColors = chosenProds.map((p) => {
+    const s = parseFloat(p.stock_qty) || 0;
+    const m = parseFloat(p.min_stock) || 0;
+    if (s <= 0) return '#DC2626';
+    if (s <= m) return '#D97706';
+    return '#0D7A6F';
+  });
 
   inventoryChart = new Chart(ctx, {
     type: 'bar',
@@ -1003,18 +1073,23 @@ function initInventoryChart() {
         {
           label: 'Stock Actual',
           data: stockData,
-          backgroundColor: '#0D7A6F',
+          backgroundColor: barColors,
           borderRadius: 6,
+          barThickness: 14,
         },
         {
           label: 'Stock Mínimo',
           data: minData,
-          backgroundColor: '#E2E8F0',
+          backgroundColor: 'rgba(148, 163, 184, 0.35)',
+          borderColor: '#94A3B8',
+          borderWidth: 1,
           borderRadius: 6,
+          barThickness: 10,
         },
       ],
     },
     options: {
+      indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
@@ -1027,21 +1102,40 @@ function initInventoryChart() {
           padding: 10,
           cornerRadius: 8,
           callbacks: {
+            title: (items) => {
+              const p = items?.[0] ? chosenProds[items[0].dataIndex] : null;
+              return p ? `${p.name} (${p.sku})` : '';
+            },
+            afterTitle: (items) => {
+              const p = items?.[0] ? chosenProds[items[0].dataIndex] : null;
+              if (!p) return '';
+              const s = parseFloat(p.stock_qty) || 0;
+              const m = parseFloat(p.min_stock) || 0;
+              const state = s <= 0 ? 'Agotado' : s <= m ? 'Stock bajo' : 'Disponible';
+              return `${p.category || 'General'} · Estado: ${state}`;
+            },
             label: (item) => {
-              const prodUnit = topProds[item.dataIndex]?.unit || 'und';
+              const prodUnit = chosenProds[item.dataIndex]?.unit || 'und';
               return ` ${item.dataset.label}: ${formatQtyValue(item.raw)} ${prodUnit}`;
+            },
+            footer: (items) => {
+              const p = items?.[0] ? chosenProds[items[0].dataIndex] : null;
+              if (!p) return '';
+              const val = (parseFloat(p.stock_qty) || 0) * (parseFloat(p.cost_price) || 0);
+              return `Capital en bodega: ${formatCOP(val)}`;
             },
           },
         },
       },
       scales: {
         x: {
-          grid: { display: false },
-          ticks: { font: { family: 'Inter', size: 11 }, color: '#64748B' },
+          beginAtZero: true,
+          grid: { color: '#F1F5F9' },
+          ticks: { precision: 0, font: { family: 'Inter', size: 11 }, color: '#64748B' },
         },
         y: {
-          grid: { color: '#F1F5F9' },
-          ticks: { font: { family: 'Inter', size: 11 }, color: '#64748B' },
+          grid: { display: false },
+          ticks: { font: { family: 'Inter', size: 11 }, color: '#334155' },
         },
       },
     },
@@ -1752,9 +1846,40 @@ async function handleProductImageSelection(e) {
 let currentImportInspection = null;
 let currentUnifiedAnalysis = null;
 
+function getSelectedHiddenSheets() {
+  if (typeof document.querySelectorAll !== 'function') return [];
+  return Array.from(
+    document.querySelectorAll('#unified-hidden-sheets-list .unified-hidden-sheet-cb')
+  )
+    .filter((cb) => cb && cb.checked && cb.value)
+    .map((cb) => cb.value);
+}
+
+async function refreshUnifiedPreviewWithHiddenSheets() {
+  const fileInput = document.getElementById('import-file');
+  if (!fileInput || !fileInput.files || !fileInput.files.length) return;
+  const uForm = new FormData();
+  uForm.append('file', fileInput.files[0]);
+  uForm.append('selected_hidden_sheets', JSON.stringify(getSelectedHiddenSheets()));
+  try {
+    const uResp = await fetch(`${ROOT_PATH}/api/imports/unified?mode=preview`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: uForm,
+    });
+    if (uResp.ok) {
+      const uData = await uResp.json();
+      renderUnifiedSummaryPanel(uData);
+    }
+  } catch (_) {}
+}
+
 function renderUnifiedSummaryPanel(data) {
   const panel = document.getElementById('unified-import-summary-panel');
   const banner = document.getElementById('unified-analysis-banner');
+  const hiddenBox = document.getElementById('unified-hidden-sheets-box');
+  const hiddenMsg = document.getElementById('unified-hidden-sheets-msg');
+  const hiddenList = document.getElementById('unified-hidden-sheets-list');
   const prodWrap = document.getElementById('unified-products-preview-wrap');
   const prodTbody = document.getElementById('unified-products-tbody');
   const saleWrap = document.getElementById('unified-sales-preview-wrap');
@@ -1765,6 +1890,8 @@ function renderUnifiedSummaryPanel(data) {
   panel.style.display = 'block';
   const prods = Array.isArray(data.products) ? data.products : [];
   const sales = Array.isArray(data.sales) ? data.sales : [];
+  const hiddenSheets = Array.isArray(data.hidden_sheets) ? data.hidden_sheets : [];
+  const selectedHidden = new Set(Array.isArray(data.selected_hidden_sheets) ? data.selected_hidden_sheets : []);
   const totalSalesCop = Number(data.total_sales_cop || 0);
   const baseSummary =
     data.summary_text ||
@@ -1773,6 +1900,37 @@ function renderUnifiedSummaryPanel(data) {
     <div>Encontramos <strong>${prods.length} productos únicos</strong> y <strong>${sales.length} ventas registradas</strong> (Total: <strong>${formatCOP(totalSalesCop)} COP</strong>)</div>
     <div style="font-size: 11px; font-weight: 500; color: #047857; margin-top: 2px;">${escapeHtmlText(baseSummary)}</div>
   `;
+
+  if (hiddenBox && hiddenList) {
+    hiddenList.innerHTML = '';
+    if (hiddenSheets.length) {
+      hiddenBox.style.display = 'block';
+      if (hiddenMsg) {
+        hiddenMsg.textContent = `Se detectaron ${hiddenSheets.length} pestaña(s) oculta(s) en Excel (omitidas por defecto). Marca cuáles deseas incluir:`;
+      }
+      hiddenSheets.forEach((shName) => {
+        const labelEl = document.createElement('label');
+        labelEl.className = 'unified-hidden-sheet-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'unified-hidden-sheet-cb';
+        cb.value = shName;
+        cb.checked = selectedHidden.has(shName);
+        if (typeof cb.addEventListener === 'function') {
+          cb.addEventListener('change', () => refreshUnifiedPreviewWithHiddenSheets());
+        }
+        const span = document.createElement('span');
+        span.textContent = shName;
+        if (typeof labelEl.appendChild === 'function') {
+          labelEl.appendChild(cb);
+          labelEl.appendChild(span);
+        }
+        hiddenList.appendChild(labelEl);
+      });
+    } else {
+      hiddenBox.style.display = 'none';
+    }
+  }
 
   if (prodWrap && prodTbody) {
     prodTbody.innerHTML = '';
@@ -1783,10 +1941,11 @@ function renderUnifiedSummaryPanel(data) {
         const saleVal = Number(p.sale_price || 0);
         const costVal = Number(p.cost_price || 0);
         const stockVal = Number(p.initial_stock || 0);
+        const catMeta = p.category ? ` · ${escapeHtmlText(p.category)}` : '';
         tr.innerHTML = `
           <td>
             <div style="font-weight: 600; color: var(--ink-primary);">${escapeHtmlText(p.name)}</div>
-            <div style="font-size: 10px; color: var(--ink-muted); font-family: var(--font-mono);">${escapeHtmlText(p.sku)}</div>
+            <div style="font-size: 10px; color: var(--ink-muted); font-family: var(--font-mono);">${escapeHtmlText(p.sku)}${catMeta}</div>
           </td>
           <td class="price-cell">${formatQtyValue(p.units_sold || 0)}</td>
           <td>
@@ -1909,8 +2068,16 @@ async function handleImportFileInspection(e, targetSheet = null) {
   showToast('Analizando estructura de tu archivo...', 'info');
 
   if (type === 'unified' || type === 'products') {
+    const hiddenList = document.getElementById('unified-hidden-sheets-list');
+    if (hiddenList && !targetSheet) {
+      hiddenList.innerHTML = '';
+    }
     const uForm = new FormData();
     uForm.append('file', file);
+    const selectedHidden = getSelectedHiddenSheets();
+    if (selectedHidden.length) {
+      uForm.append('selected_hidden_sheets', JSON.stringify(selectedHidden));
+    }
     try {
       const uResp = await fetch(`${ROOT_PATH}/api/imports/unified?mode=preview`, {
         method: 'POST',
@@ -2141,6 +2308,10 @@ async function handleImportSubmit(e) {
   formData.append('file', fileInput.files[0]);
 
   if (type === 'unified') {
+    const selectedHidden = getSelectedHiddenSheets();
+    if (selectedHidden.length) {
+      formData.append('selected_hidden_sheets', JSON.stringify(selectedHidden));
+    }
     const productOverrides = {};
     document.querySelectorAll('#unified-products-tbody .unified-sale-price-input').forEach((saleInput) => {
       const sku = saleInput.getAttribute('data-sku');
