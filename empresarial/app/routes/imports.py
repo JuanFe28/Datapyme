@@ -25,6 +25,7 @@ from app.core.commercial_service import (
     create_sale_atomic,
     record_inventory_movement,
     sanitize_cell_text,
+    set_product_exact_stock,
 )
 from app.core.company_tax import effective_vat_rate, sale_tax_policy, tax_profile
 from app.core.dependencies import get_current_context, get_db
@@ -132,6 +133,16 @@ async def import_unified_endpoint(
     products_created = 0
     sku_alias_map: dict[str, Product] = {}
     desired_final_stock_by_prod_id: dict[str, Decimal] = {}
+    remaining_sales_qty_by_sku: dict[str, Decimal] = {}
+    for s_item in analysis["sales"]:
+        for sub in s_item.get("items") or [s_item]:
+            if sub.get("from_remaining_stock_sheet") or s_item.get("from_remaining_stock_sheet"):
+                s_sku = str(sub.get("sku") or "").upper()
+                if s_sku:
+                    remaining_sales_qty_by_sku[s_sku] = (
+                        remaining_sales_qty_by_sku.get(s_sku, Decimal("0.000"))
+                        + Decimal(str(sub.get("quantity", "0"))).quantize(THREE_PLACES)
+                    ).quantize(THREE_PLACES)
 
     for item in analysis["products"]:
         sku_key = item["sku"].upper()
@@ -140,6 +151,9 @@ async def import_unified_endpoint(
 
         cost_val = _safe_dec(
             ov.get("cost_price"), TWO_PLACES, Decimal(item["cost_price"]).quantize(TWO_PLACES)
+        )
+        sale_price_val = _safe_dec(
+            ov.get("sale_price"), TWO_PLACES, Decimal(item["sale_price"]).quantize(TWO_PLACES)
         )
         init_stock_val = _safe_dec(
             ov.get("initial_stock"),
@@ -159,25 +173,29 @@ async def import_unified_endpoint(
             sku_alias_map[sku_key] = matched_prod
             if "cost_price" in ov:
                 matched_prod.cost_price = cost_val
-            if "sale_price" in ov and _safe_dec(ov.get("sale_price"), TWO_PLACES, Decimal(0)) > 0:
-                matched_prod.sale_price = _safe_dec(ov.get("sale_price"), TWO_PLACES, Decimal(0))
+            if "sale_price" in ov and sale_price_val > 0:
+                matched_prod.sale_price = sale_price_val
             if "initial_stock" in ov and matched_prod.is_active:
                 cur_s = Decimal(str(matched_prod.stock_qty)).quantize(THREE_PLACES)
                 if init_stock_val != cur_s:
-                    diff = (init_stock_val - cur_s).quantize(THREE_PLACES)
-                    record_inventory_movement(
+                    set_product_exact_stock(
                         db=db,
                         tenant_id=tenant.id,
                         user_id=user.id,
                         product_id=matched_prod.id,
-                        movement_type="adjustment_in" if diff > 0 else "adjustment_out",
-                        quantity=abs(diff),
+                        target_stock=init_stock_val,
                         reason="Ajuste de stock inicial al importar Excel unificado",
                         unit_cost=matched_prod.cost_price,
                     )
             if target_final_stock is not None:
                 desired_final_stock_by_prod_id[matched_prod.id] = target_final_stock
             continue
+
+        sold_from_rem = remaining_sales_qty_by_sku.get(sku_key, Decimal("0.000"))
+        opening_stock = init_stock_val
+        if item.get("stock_is_remaining"):
+            base_remaining = target_final_stock if target_final_stock is not None else init_stock_val
+            opening_stock = (base_remaining + sold_from_rem).quantize(THREE_PLACES)
 
         prod = create_product_with_initial_stock(
             db=db,
@@ -188,9 +206,9 @@ async def import_unified_endpoint(
             category=item["category"],
             unit=item["unit"],
             cost_price=cost_val,
-            sale_price=Decimal(item["sale_price"]).quantize(TWO_PLACES),
+            sale_price=sale_price_val,
             vat_rate=Decimal(item["vat_rate"]).quantize(TWO_PLACES),
-            initial_stock=init_stock_val,
+            initial_stock=opening_stock,
             min_stock=Decimal(item["min_stock"]).quantize(THREE_PLACES),
             import_job_id=job.id,
         )
@@ -198,7 +216,7 @@ async def import_unified_endpoint(
         existing_by_sku[sku_key] = prod
         existing_by_name[name_cf] = prod
         sku_alias_map[sku_key] = prod
-        if target_final_stock is not None:
+        if target_final_stock is not None and not item.get("stock_is_remaining"):
             desired_final_stock_by_prod_id[prod.id] = target_final_stock
         products_created += 1
 
@@ -312,14 +330,12 @@ async def import_unified_endpoint(
                 continue
             cur_s = Decimal(str(prod.stock_qty)).quantize(THREE_PLACES)
             if cur_s != target_stock:
-                diff = (target_stock - cur_s).quantize(THREE_PLACES)
-                record_inventory_movement(
+                set_product_exact_stock(
                     db=db,
                     tenant_id=tenant.id,
                     user_id=user.id,
                     product_id=prod.id,
-                    movement_type="adjustment_in" if diff > 0 else "adjustment_out",
-                    quantity=abs(diff),
+                    target_stock=target_stock,
                     reason="Stock actual definido manualmente al importar archivo unificado",
                     unit_cost=prod.cost_price,
                 )

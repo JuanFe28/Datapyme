@@ -330,3 +330,117 @@ def test_real_four_sheet_combo_dedup_overrides_and_sales_commit(client):
     total_saved = sum(Decimal(s["total"]) for s in sales)
     assert total_saved == Decimal("175200.00")
     assert any(len(s["items"]) == 2 for s in sales)
+
+
+def test_unified_seven_col_remaining_stock_and_sale_price_overrides(tmp_path):
+    """
+    Verifica preview y commit con columnas Cantidad | Articulo | Valor compra | Venta | Ganancia | Ventas | stock,
+    asegurando stock final exacto tras registrar ventas y aplicacion de overrides en sale_price/cost_price/stock.
+    """
+    db_url = f"sqlite:///{(tmp_path / 'seven_col_overrides.db').as_posix()}"
+    app = create_app(database_url=db_url, testing=True)
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/auth/register",
+            json={
+                "legal_name": "Comercio Inventario Ventas QA",
+                "subsector": "minimercado",
+                "email": "sevencol.qa@example.test",
+                "full_name": "Admin Prueba",
+                "password": "ClaveSieteCol2026!",
+                "accept_data_policy": True,
+                "accept_terms_mvp": True,
+                "diagnosis": {"M10": [], "M12": [], "M17": "Inventario"},
+            },
+        )
+        assert reg.status_code == 201
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Inventario"
+        ws.append(
+            [
+                "Cantidad\xa0",
+                "Articulo\xa0",
+                "Valor\xa0\ncompra",
+                "Venta",
+                "Ganancia",
+                "Ventas",
+                "stock",
+            ]
+        )
+        # Stock restante = 1, Ventas = 5 => apertura automatica en BD = 6 para quedar en stock final = 1
+        ws.append([6, "Mascarilla Facial", 4000, 9000, 25000, 5, 1])
+        # Filas repetidas por unidad: 1 vendida + 1 disponible
+        ws.append([1, "Cargador Tipo C", 18000, 35000, 17000, 1, 0])
+        ws.append([1, "Cargador Tipo C", 18000, 35000, 0, 0, 1])
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        raw = buf.getvalue()
+
+        preview = client.post(
+            "/api/imports/unified?mode=preview",
+            headers=headers,
+            files={
+                "file": (
+                    "inventario_siete_col.xlsx",
+                    raw,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+        assert preview.status_code == 200, preview.text
+        pdata = preview.json()
+        assert pdata["products_count"] == 2
+        assert pdata["sales_count"] == 2
+        by_name_prev = {p["name"]: p for p in pdata["products"]}
+        assert Decimal(by_name_prev["Mascarilla Facial"]["cost_price"]) == Decimal("4000.00")
+        assert Decimal(by_name_prev["Mascarilla Facial"]["sale_price"]) == Decimal("9000.00")
+        assert Decimal(by_name_prev["Mascarilla Facial"]["initial_stock"]) == Decimal("1.000")
+
+        sku_cargador = by_name_prev["Cargador Tipo C"]["sku"]
+        sku_masc = by_name_prev["Mascarilla Facial"]["sku"]
+        overrides = {
+            sku_cargador: {"sale_price": "38000", "cost_price": "17500", "current_stock": "3"},
+            sku_masc: {"sale_price": "9500"},
+        }
+        commit = client.post(
+            "/api/imports/unified?mode=commit",
+            headers=headers,
+            data={"product_overrides": json.dumps(overrides)},
+            files={
+                "file": (
+                    "inventario_siete_col.xlsx",
+                    raw,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+        assert commit.status_code == 201, commit.text
+        assert commit.json()["products_created"] == 2
+        assert commit.json()["sales_created"] == 2
+
+        prods = client.get("/api/products", headers=headers).json()
+        by_name = {p["name"]: p for p in prods}
+        assert Decimal(by_name["Mascarilla Facial"]["cost_price"]) == Decimal("4000.00")
+        assert Decimal(by_name["Mascarilla Facial"]["sale_price"]) == Decimal("9500.00")
+        assert Decimal(by_name["Mascarilla Facial"]["stock_qty"]) == Decimal("1.000")
+
+        assert Decimal(by_name["Cargador Tipo C"]["cost_price"]) == Decimal("17500.00")
+        assert Decimal(by_name["Cargador Tipo C"]["sale_price"]) == Decimal("38000.00")
+        assert Decimal(by_name["Cargador Tipo C"]["stock_qty"]) == Decimal("3.000")
+
+        sales = client.get("/api/sales", headers=headers).json()
+        assert len(sales) == 2
+
+    check_engine = create_engine(db_url, connect_args={"check_same_thread": False})
+    SessionLocal = sessionmaker(bind=check_engine, autoflush=False, autocommit=False)
+    with SessionLocal() as s:
+        from app.core.models import InventoryMovement
+
+        adjs = (
+            s.query(InventoryMovement).filter(InventoryMovement.movement_type == "adjustment_out").all()
+        )
+        assert len(adjs) == 0

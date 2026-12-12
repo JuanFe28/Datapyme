@@ -1778,8 +1778,9 @@ function renderUnifiedSummaryPanel(data) {
     prodTbody.innerHTML = '';
     if (prods.length) {
       prodWrap.style.display = 'block';
-      prods.slice(0, 60).forEach((p) => {
+      prods.slice(0, 200).forEach((p) => {
         const tr = document.createElement('tr');
+        const saleVal = Number(p.sale_price || 0);
         const costVal = Number(p.cost_price || 0);
         const stockVal = Number(p.initial_stock || 0);
         tr.innerHTML = `
@@ -1788,7 +1789,9 @@ function renderUnifiedSummaryPanel(data) {
             <div style="font-size: 10px; color: var(--ink-muted); font-family: var(--font-mono);">${escapeHtmlText(p.sku)}</div>
           </td>
           <td class="price-cell">${formatQtyValue(p.units_sold || 0)}</td>
-          <td class="price-cell">${formatCOP(Number(p.sale_price || 0))}</td>
+          <td>
+            <input type="number" min="0" step="100" class="form-input unified-sale-price-input" data-sku="${escapeHtmlText(p.sku)}" value="${escapeHtmlText(String(saleVal))}" aria-label="Precio de venta de ${escapeHtmlText(p.name)}" style="width: 110px; padding: 4px 8px; font-size: 12px;">
+          </td>
           <td>
             <input type="number" min="0" step="100" class="form-input unified-cost-input" data-sku="${escapeHtmlText(p.sku)}" value="${escapeHtmlText(String(costVal))}" aria-label="Costo unitario de ${escapeHtmlText(p.name)}" style="width: 110px; padding: 4px 8px; font-size: 12px;">
           </td>
@@ -1798,6 +1801,15 @@ function renderUnifiedSummaryPanel(data) {
         `;
         prodTbody.appendChild(tr);
       });
+      if (prods.length > 200) {
+        const noticeTr = document.createElement('tr');
+        noticeTr.innerHTML = `
+          <td colspan="5" style="text-align: center; font-size: 12px; color: var(--ink-muted); padding: 8px;">
+            Mostrando 200 de ${escapeHtmlText(String(prods.length))} productos detectados en la vista previa (todos se guardarán al confirmar).
+          </td>
+        `;
+        prodTbody.appendChild(noticeTr);
+      }
     } else {
       prodWrap.style.display = 'none';
     }
@@ -2130,10 +2142,17 @@ async function handleImportSubmit(e) {
 
   if (type === 'unified') {
     const productOverrides = {};
+    document.querySelectorAll('#unified-products-tbody .unified-sale-price-input').forEach((saleInput) => {
+      const sku = saleInput.getAttribute('data-sku');
+      if (!sku) return;
+      if (!productOverrides[sku]) productOverrides[sku] = {};
+      productOverrides[sku].sale_price = saleInput.value || '0';
+    });
     document.querySelectorAll('#unified-products-tbody .unified-cost-input').forEach((costInput) => {
       const sku = costInput.getAttribute('data-sku');
       if (!sku) return;
-      productOverrides[sku] = { cost_price: costInput.value || '0' };
+      if (!productOverrides[sku]) productOverrides[sku] = {};
+      productOverrides[sku].cost_price = costInput.value || '0';
     });
     document.querySelectorAll('#unified-products-tbody .unified-stock-input').forEach((stockInput) => {
       const sku = stockInput.getAttribute('data-sku');

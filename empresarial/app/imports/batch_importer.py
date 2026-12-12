@@ -163,17 +163,19 @@ def import_products_batch(
         for idx, r in enumerate(raw_rows, start=2):
             try:
                 sku = sanitize_cell_text(r.get("sku", ""), 64).upper()
-                name = sanitize_cell_text(r.get("name", "") or r.get("nombre", ""), 180)
+                name = sanitize_cell_text(
+                    r.get("name", "") or r.get("nombre", "") or r.get("articulo", ""), 180
+                )
                 category = (
                     sanitize_cell_text(r.get("category", "") or r.get("categoria", "General"), 90)
                     or "General"
                 )
                 unit = normalize_unit_of_measure(r.get("unit", "") or r.get("unidad", "und"))
                 cost_price = parse_colombian_decimal(
-                    r.get("cost_price") or r.get("costo", "0"), TWO_PLACES
+                    r.get("cost_price") or r.get("costo") or r.get("valor compra") or "0", TWO_PLACES
                 )
                 sale_price = parse_colombian_decimal(
-                    r.get("sale_price") or r.get("precio", "0"), TWO_PLACES
+                    r.get("sale_price") or r.get("precio") or r.get("venta") or "0", TWO_PLACES
                 )
                 vat_rate = parse_colombian_decimal(r.get("vat_rate") or r.get("iva", "19"), TWO_PLACES)
                 initial_stock = parse_colombian_decimal(
