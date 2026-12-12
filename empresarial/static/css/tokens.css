@@ -2333,6 +2333,16 @@ html, body {
   color: #B45309;
 }
 
+.cart-empty-state {
+  padding: 16px;
+  border-radius: var(--radius-control);
+  border: 1px dashed rgba(15, 23, 42, 0.18);
+  background: rgba(248, 250, 252, 0.7);
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
 .panel-enter {
   animation: panelEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }

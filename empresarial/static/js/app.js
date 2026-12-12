@@ -72,11 +72,17 @@ function openDrawer(drawerId, { focus = true } = {}) {
       changeEl.textContent = '';
       changeEl.className = 'sale-cash-change-display';
     }
+    const isTraining = Boolean(window.__SPOTLIGHT_TRAINING_ACTIVE__);
     if (!focus) cartLines = [];
     if (!cartLines.length) {
-      renderCart();
-      addCartLine(null, { autoDefault: true });
-      calculateCartTotals();
+      if (isTraining) {
+        renderCart();
+        addCartLine(null, { autoDefault: true });
+        calculateCartTotals();
+      } else {
+        renderCart();
+        calculateCartTotals();
+      }
     } else {
       updateCashChangeDisplay(lastCartTotalCop);
     }
@@ -95,10 +101,15 @@ function openDrawer(drawerId, { focus = true } = {}) {
   }
   if (focus) {
     drawerTriggers.set(backdrop, document.activeElement);
-    const panel = backdrop.querySelector('.drawer-panel');
-    if (panel) {
-      panel.tabIndex = -1;
-      panel.focus({ preventScroll: true });
+    const searchEl = drawerId === 'drawer-sale' ? document.getElementById('sale-product-search') : null;
+    if (searchEl && !window.__SPOTLIGHT_TRAINING_ACTIVE__ && !cartLines.length) {
+      searchEl.focus({ preventScroll: true });
+    } else {
+      const panel = backdrop.querySelector?.('.drawer-panel');
+      if (panel) {
+        panel.tabIndex = -1;
+        panel.focus({ preventScroll: true });
+      }
     }
   }
 }
@@ -1577,6 +1588,12 @@ function renderCart() {
   const visibleProds = getSaleCatalogSortedBySku({ onlyInStock: isOnlyInStockFilterActive() });
   container.innerHTML = '';
 
+  if (!cartLines.length) {
+    container.innerHTML =
+      '<div class="cart-empty-state">Busca un producto arriba por nombre, SKU o categoría para agregarlo a la venta.</div>';
+    return;
+  }
+
   cartLines.forEach((line, index) => {
     const row = document.createElement('div');
     row.className = 'cart-item-row';
@@ -1625,17 +1642,11 @@ function renderCart() {
     removeBtn.className = 'cart-btn-remove';
     removeBtn.title = 'Quitar este producto de la venta';
     removeBtn.textContent = 'X';
-    if (cartLines.length <= 1) {
-      removeBtn.style.opacity = '0.3';
-      removeBtn.style.cursor = 'not-allowed';
-      removeBtn.disabled = true;
-    } else {
-      removeBtn.addEventListener('click', () => {
-        cartLines.splice(index, 1);
-        renderCart();
-        calculateCartTotals();
-      });
-    }
+    removeBtn.addEventListener('click', () => {
+      cartLines.splice(index, 1);
+      renderCart();
+      calculateCartTotals();
+    });
 
     const topRow = document.createElement('div');
     topRow.className = 'cart-row-top';

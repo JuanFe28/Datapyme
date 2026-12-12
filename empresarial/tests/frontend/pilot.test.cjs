@@ -387,8 +387,25 @@ test('getSaleCatalogSortedBySku, live search, selectProductIntoCart and optional
   );
   assert.deepEqual(accentMatches, ['MAQ-001']);
 
-  // Autodefault reemplaza al elegir del buscador y duplica cantidad al elegir de nuevo
-  vm.runInContext("addCartLine(null, { autoDefault: true });", ctx);
+  // Abrir drawer-sale en modo normal deja el carrito vacio listo para buscar
+  const saleDrawerBackdrop = {
+    inert: true,
+    classList: {
+      set: new Set(),
+      contains(v) { return this.set.has(v); },
+      add(v) { this.set.add(v); },
+      remove(v) { this.set.delete(v); },
+    },
+    setAttribute() {},
+    querySelector() { return null; },
+  };
+  elems.set('drawer-sale', saleDrawerBackdrop);
+  elems.set('sale-product-search', { value: 'viejo', focus() {} });
+  vm.runInContext("cartLines = []; openDrawer('drawer-sale');", ctx);
+  assert.equal(vm.runInContext("cartLines.length", ctx), 0);
+  assert.match(cartBox.innerHTML, /cart-empty-state/);
+
+  // Al elegir desde buscador en carrito vacio se agrega el producto
   assert.equal(vm.runInContext("selectProductIntoCart('t1')", ctx), true);
   assert.equal(vm.runInContext("cartLines.length", ctx), 1);
   assert.equal(vm.runInContext("cartLines[0].product_id", ctx), 't1');
