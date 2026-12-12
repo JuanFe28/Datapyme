@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Datapyme · Viabilidad operativa</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1100px;padding:4vw 3vw;background:#f6f8fa;color:#193249;font:16px/1.5 system-ui}header{border-top:5px solid #147571}h1{line-height:1.1;font-size:clamp(26px,5vw,38px);margin:12px 0}h2{font-size:20px}p{max-width:85ch}small{letter-spacing:.1em;font-weight:bold;color:#12605d}form,section{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:12px}label,article{font-size:14px;border:1px solid #ccd8df;background:white;padding:12px;border-radius:8px}input,button{font:inherit;border:1px solid #74919e;border-radius:4px;padding:8px}input{display:block;color:#194aa6;width:100%;margin-top:7px;font-size:17px}button{color:#174750;background:white;cursor:pointer;margin:3px}button:hover,button[aria-pressed=true]{background:#155f63;color:white}input:invalid{border-color:#ae3002}article b{display:block;font-size:20px}table{border-collapse:collapse;text-align:right;width:100%;font-variant-numeric:tabular-nums}th,td{white-space:nowrap;padding:7px 12px;border-bottom:1px solid #d5dfe5}th{background:#14354a;color:white}tr:last-child{font-weight:bold;background:#d6eee9}.scroll{overflow:auto}.neg{color:#932e16}nav{margin:18px 0}details{margin:20px 0}summary{cursor:pointer;font-weight:bold}@media print{body{padding:0;font-size:10pt}button:not([aria-pressed=true]),details{display:none}label,article{padding:4px}input{border:none}td,th{padding:3px}.scroll{overflow:visible}}
+</style>
+<header><p><small>DATAPYME &nbsp; / &nbsp; PLAN DE NEGOCIOS</small></p><h1>¿Cuántas cuentas cubren el servicio?</h1><p>Simulación en pesos colombianos a doce meses. Todos los valores son supuestos de trabajo. Sustitúyanlos con sus costos y precios documentados antes de tomar decisiones.</p></header>
+<nav id="presets" aria-label="Restablecer escenario"></nav>
+<form id="inputs" onsubmit="return false">
+<label>Cuota neta mensual<input required id="price" type="number" min="0" max="10000000"></label>
+<label>Altas netas al mes<input required id="growth" type="number" min="0" max="100000"></label>
+<label>Variable por cuenta<input required id="unit" type="number" min="0" max="10000000"></label>
+<label>Fijo mensual<input required id="fixed" type="number" min="0" max="1000000000"></label>
+<label>Puesta en marcha<input required id="setup" type="number" min="0" max="1000000000"></label>
+</form>
+<h2 id="title"></h2><section aria-live="polite" id="results"></section>
+<h2>Flujo de operación y saldo acumulado</h2>
+<div class="scroll"><table><thead><tr><th>Mes</th><th>Cuentas</th><th>Ingresos</th><th>Egresos</th><th>Flujo neto</th><th>Acumulado</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p><button onclick="window.print()">Imprimir o guardar PDF</button><button id="download">Descargar cálculo CSV</button></p>
+<details open><summary>Cómo interpretar el cálculo</summary><p>El ejemplo parte de 60 horas iniciales y 30 mensuales a 20.000 COP, más 180.000 de infraestructura y 120.000 de gestión al mes. Por cuenta se suponen 24 minutos de atención y 2.000 de consumo incremental. Los tres botones restablecen esos costos y cambian la cuota y las altas. No hay conexión a servicios externos. Al cerrar se pierden los cambios que no hayas descargado.</p>
+<p>Las cuentas activas son las altas netas mensuales multiplicadas por el mes. Se cobra cada cuenta al comienzo del mes, sin mora. El flujo es la cuota menos el costo por cuenta, multiplicado por las cuentas, menos el gasto fijo. El mes cero registra el desembolso inicial. El cálculo excluye financiación, depreciación e impuestos.</p><p>El equilibrio mensual redondea hacia arriba los costos fijos divididos por el margen positivo. El capital necesario cubre el mayor déficit. La recuperación ocurre cuando el saldo vuelve a ser no negativo tras el desembolso. El escenario central necesita 234 mensualidades para generar 14.040.000 COP de ingresos bajo sus supuestos originales.</p></details>
+<script>
+function model(price,growth,unit,fixed,setup){
+ const margin=price-unit, flow=[[0,0,0,setup,-setup,-setup]];
+ let balance=-setup,low=balance,recovery=setup===0?0:null;
+ for(let m=1;m<=12;m++){
+ const active=m*growth,income=active*price,cost=fixed+active*unit;
+ balance+=income-cost;low=Math.min(low,balance);
+ if(balance>=0&&recovery===null)recovery=m;
+ flow.push([m,active,income,cost,income-cost,balance])
+ }
+ return {flow,low:-low,balance,recovery,be:margin>0?Math.ceil(fixed/margin):fixed===0&&margin===0?0:null}
+}
+const el=id=>document.getElementById(id),fmt=n=>n.toLocaleString('es-CO'),controls=Array.from(el('inputs').elements);
+let values;
+function draw(label){
+ el('title').textContent=label;
+ const valid=el('inputs').checkValidity();
+ el('download').disabled=!valid;
+ if(!valid){el('rows').replaceChildren();el('results').textContent='Completa los cinco valores con números enteros no negativos dentro del rango indicado.';return}
+ values=controls.map(x=>x.valueAsNumber);
+ const {flow,low,balance,recovery,be}=model(...values);
+ const cards=[['Equilibrio mensual',be===null?'Sin margen suficiente':fmt(be)+' cuentas'],['Capital necesario','$ '+fmt(low)],['Saldo del año','$ '+fmt(balance)],['Recuperación',recovery===null?'Fuera del periodo':recovery===0?'Sin inversión':'Mes '+recovery]];
+ el('results').innerHTML=cards.map(([key,v])=>'<article>'+key+'<b>'+v+'</b></article>').join('');
+ el('rows').innerHTML=flow.map(row=>'<tr>'+row.map(n=>'<td class="'+(n<0?'neg':'')+'">'+fmt(n)+'</td>').join('')+'</tr>').join('')
+}
+for(const [name,p,n] of [['Prudente',45000,1],['Central',60000,3],['Expansivo',75000,5]]){
+ const btn=document.createElement('button');btn.textContent=name;
+ btn.onclick=()=>{for(const b of el('presets').children)b.setAttribute('aria-pressed',b===btn);controls.forEach((x,i)=>x.value=[p,n,10000,900000,1200000][i]);draw('Escenario '+name.toLowerCase())};
+ el('presets').append(btn)
+}
+el('inputs').oninput=()=>{for(const b of el('presets').children)b.setAttribute('aria-pressed',false);draw('Escenario personalizado')};
+el('download').onclick=()=>{const text=['Cuota;Altas;Variable;Fijo;Inicial',values.join(';'),'Mes;Cuentas;Ingresos;Egresos;Flujo;Acumulado',...model(...values).flow.map(r=>r.join(';'))].join('\r\n');const a=document.createElement('a');a.download='Datapyme_simulacion_COP.csv';a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+el('presets').children[1].click()
+</script></html>

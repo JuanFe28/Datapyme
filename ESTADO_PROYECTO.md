@@ -175,3 +175,17 @@ exportaciones y persistencia tras reinicio en PostgreSQL. Solo después confirma
 el enlace y habilitar un piloto acompañado, empezando con una empresa.
 Datos de campo, consentimiento, elegibilidad y revisión del director corresponden
 a los autores; nunca sustituirlos por la demostración sintética.
+
+## Apoyo al F-DC-125
+
+**Fecha y autoría.** 12 de diciembre de 2026. Preparación con Codex para el equipo de Datapyme.
+
+**Fase y objetivo.** Revisión de viabilidad y guía para sesiones de campo.
+
+**Cambios.** Se incorporaron instrucciones sin diligenciar y un simulador local de flujo de caja a doce meses en entrega_academica/F_DC_125.
+
+**Comprobación.** Se verificaron seis combinaciones de entrada y 78 saldos con Node. La prueba cubre el motor de cálculo, no el uso empresarial.
+
+**Operación.** Descargar modelo.html y abrirlo directamente en el navegador. No modifica la aplicación, el despliegue ni los datos de los comercios.
+
+**Siguiente paso.** Contrastar los supuestos con costos respaldados y revisar los soportes del piloto en el entorno privado.
