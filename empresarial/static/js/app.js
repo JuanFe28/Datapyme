@@ -1314,7 +1314,7 @@ function renderCart() {
     const totalInput = document.createElement('input');
     totalInput.type = 'number';
     totalInput.min = '0';
-    totalInput.step = '1';
+    totalInput.step = '0.01';
     totalInput.className = 'form-input cart-line-total-input';
     totalInput.setAttribute('data-index', index);
     totalInput.setAttribute('aria-label', 'Valor total de esta línea');
@@ -1790,13 +1790,13 @@ function renderUnifiedSummaryPanel(data) {
           </td>
           <td class="price-cell">${formatQtyValue(p.units_sold || 0)}</td>
           <td>
-            <input type="number" min="0" step="100" class="form-input unified-sale-price-input" data-sku="${escapeHtmlText(p.sku)}" value="${escapeHtmlText(String(saleVal))}" aria-label="Precio de venta de ${escapeHtmlText(p.name)}" style="width: 110px; padding: 4px 8px; font-size: 12px;">
+            <input type="number" min="0" step="0.01" class="form-input unified-sale-price-input" data-sku="${escapeHtmlText(p.sku)}" value="${escapeHtmlText(String(saleVal))}" aria-label="Precio de venta de ${escapeHtmlText(p.name)}" style="width: 110px; padding: 4px 8px; font-size: 12px;">
           </td>
           <td>
-            <input type="number" min="0" step="100" class="form-input unified-cost-input" data-sku="${escapeHtmlText(p.sku)}" value="${escapeHtmlText(String(costVal))}" aria-label="Costo unitario de ${escapeHtmlText(p.name)}" style="width: 110px; padding: 4px 8px; font-size: 12px;">
+            <input type="number" min="0" step="0.01" class="form-input unified-cost-input" data-sku="${escapeHtmlText(p.sku)}" value="${escapeHtmlText(String(costVal))}" aria-label="Costo unitario de ${escapeHtmlText(p.name)}" style="width: 110px; padding: 4px 8px; font-size: 12px;">
           </td>
           <td>
-            <input type="number" min="0" step="1" class="form-input unified-stock-input" data-sku="${escapeHtmlText(p.sku)}" data-orig-stock="${escapeHtmlText(String(stockVal))}" value="${escapeHtmlText(String(stockVal))}" aria-label="Stock actual de ${escapeHtmlText(p.name)}" style="width: 86px; padding: 4px 8px; font-size: 12px;">
+            <input type="number" min="0" step="0.001" class="form-input unified-stock-input" data-sku="${escapeHtmlText(p.sku)}" data-orig-stock="${escapeHtmlText(String(stockVal))}" value="${escapeHtmlText(String(stockVal))}" aria-label="Stock actual de ${escapeHtmlText(p.name)}" style="width: 86px; padding: 4px 8px; font-size: 12px;">
           </td>
         `;
         prodTbody.appendChild(tr);

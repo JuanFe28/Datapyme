@@ -184,3 +184,53 @@ test('cart custom presentation line total overrides base price and computes exac
   assert.equal(vm.runInContext('cartLines[0].unit_price', ctx), 5000);
   assert.equal(vm.runInContext('cartLines[0].discount', ctx), 0);
 });
+
+test('unified preview inputs allow exact COP multiples like 6950 or 50 and fractional stock', () => {
+  const rows = [];
+  const tbody = {
+    innerHTML: '',
+    appendChild(tr) {
+      rows.push(tr);
+    },
+  };
+  const elems = new Map([
+    ['unified-import-summary-panel', { style: {} }],
+    ['unified-analysis-banner', { innerHTML: '' }],
+    ['unified-products-preview-wrap', { style: {} }],
+    ['unified-products-tbody', tbody],
+    ['unified-sales-preview-wrap', { style: {} }],
+    ['unified-sales-tbody', { innerHTML: '', appendChild() {} }],
+  ]);
+  const ctx = vm.createContext({
+    Intl,
+    window: { location: { pathname: '/dashboard' } },
+    document: {
+      addEventListener() {},
+      getElementById: (id) => elems.get(id) || null,
+      createElement: () => ({ innerHTML: '' }),
+    },
+  });
+  vm.runInContext(script, ctx);
+  vm.runInContext(
+    `renderUnifiedSummaryPanel({
+      products: [{
+        sku: 'GEN-01',
+        name: 'Producto Prueba 50',
+        units_sold: '0',
+        sale_price: '6950.00',
+        cost_price: '3250.00',
+        initial_stock: '1.500'
+      }],
+      sales: [],
+      total_sales_cop: '0'
+    })`,
+    ctx
+  );
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].innerHTML, /class="form-input unified-sale-price-input"/);
+  assert.match(rows[0].innerHTML, /step="0\.01"[^>]*unified-sale-price-input/);
+  assert.match(rows[0].innerHTML, /step="0\.01"[^>]*unified-cost-input/);
+  assert.match(rows[0].innerHTML, /step="0\.001"[^>]*unified-stock-input/);
+  assert.match(rows[0].innerHTML, /value="6950"/);
+  assert.doesNotMatch(rows[0].innerHTML, /step="100"/);
+});
