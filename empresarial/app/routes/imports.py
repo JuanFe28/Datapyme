@@ -29,7 +29,7 @@ from app.core.commercial_service import (
 )
 from app.core.company_tax import effective_vat_rate, sale_tax_policy, tax_profile
 from app.core.dependencies import get_current_context, get_db
-from app.core.models import CompanyTaxChange, ImportJob, Product, Tenant, UsageEvent, User, utcnow
+from app.core.models import ImportJob, Product, Tenant, UsageEvent, User, utcnow
 from app.core.security import sha256_hex
 from app.imports.batch_importer import MAX_UPLOAD_BYTES, import_products_batch, import_sales_batch
 from app.imports.smart_excel_mapper import analyze_unified_workbook, inspect_workbook
@@ -115,6 +115,9 @@ async def import_unified_endpoint(
             ) from exc
 
     db.query(Tenant).filter_by(id=tenant.id).with_for_update().one()
+    # Validar antes de crear el lote, productos o movimientos. Un archivo no define el IVA del negocio.
+    policy = sale_tax_policy(db, tenant.id, None) if analysis["sales"] else None
+    require_vat = (policy or tax_profile(db, tenant.id))["vat_scope"] == "per_product"
     existing_products = db.query(Product).filter_by(tenant_id=tenant.id).all()
     practice_skus = {p.sku.upper() for p in existing_products if p.is_training_data}
     if any(item["sku"].upper() in practice_skus for item in analysis["products"]):
@@ -219,6 +222,10 @@ async def import_unified_endpoint(
                 desired_final_stock_by_prod_id[matched_prod.id] = target_final_stock
             continue
 
+        if require_vat and not item["vat_explicit"]:
+            raise HTTPException(
+                422, f"Falta el IVA del producto {sku_key}. Incluye la columna IVA, incluso si vale 0."
+            )
         sold_from_rem = remaining_sales_qty_by_sku.get(sku_key, Decimal("0.000"))
         opening_stock = init_stock_val
         if item.get("stock_is_remaining"):
@@ -249,21 +256,7 @@ async def import_unified_endpoint(
         products_created += 1
 
     sales_created = 0
-    if analysis["sales"]:
-        if tax_profile(db, tenant.id)["status"] == "pending":
-            db.add(
-                CompanyTaxChange(
-                    tenant_id=tenant.id,
-                    revision=1,
-                    status="not_responsible",
-                    reason="Condición inicial asignada al importar Excel unificado",
-                    changed_by=user.id,
-                )
-            )
-            db.flush()
-
-        policy = sale_tax_policy(db, tenant.id, None)
-
+    if policy is not None:
         for s_item in analysis["sales"]:
             sub_items = s_item.get("items") or [
                 {
@@ -280,10 +273,10 @@ async def import_unified_endpoint(
                 sub_sku = str(sub.get("sku") or "").upper()
                 prod = sku_alias_map.get(sub_sku) or existing_by_sku.get(sub_sku)
                 if not prod or not prod.is_active:
-                    continue
+                    raise HTTPException(422, "Hay una venta sin producto activo. Revisa los códigos del archivo.")
                 qty = Decimal(str(sub["quantity"])).quantize(THREE_PLACES)
                 if qty <= 0:
-                    continue
+                    raise HTTPException(422, "La cantidad de cada venta debe ser positiva.")
                 target_line = Decimal(str(sub.get("line_total", s_item["line_total"]))).quantize(
                     TWO_PLACES
                 )
@@ -292,7 +285,7 @@ async def import_unified_endpoint(
                 needed_by_prod[prod.id] = (prod, prev_qty + qty)
 
             if not resolved_sub_items:
-                continue
+                raise HTTPException(422, "Una venta no contiene artículos válidos.")
 
             for prod, req_qty in needed_by_prod.values():
                 current_stock = Decimal(str(prod.stock_qty)).quantize(THREE_PLACES)
@@ -317,6 +310,15 @@ async def import_unified_endpoint(
                     )
                 else:
                     target_base = target_line
+                calculated_vat = (target_base * vat_r / 100).quantize(
+                    TWO_PLACES, rounding=ROUND_HALF_UP
+                )
+                if target_base + calculated_vat != target_line:
+                    raise HTTPException(
+                        422,
+                        f"El total de {prod.sku} no coincide al redondear el IVA. "
+                        "Revisa el valor y la tarifa de origen. No se guardó el lote.",
+                    )
                 unit_p = (target_base / qty).quantize(TWO_PLACES, rounding=ROUND_CEILING)
                 gross = (qty * unit_p).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
                 line_disc = max(Decimal("0.00"), (gross - target_base).quantize(TWO_PLACES))

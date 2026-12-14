@@ -4,6 +4,9 @@
     Define si tu negocio cobra IVA, si aplica una tarifa general para todos tus productos o si es mixto (por producto).
   </p>
   {% if current_user.role == 'owner' %}
+  {% if company_tax.history and company_tax.history[0].reason == 'Condición inicial asignada al importar Excel unificado' %}
+  <p role="alert"><strong>Verifica el IVA antes de vender.</strong> Una importación anterior asignó esta condición automáticamente. Comprueba si corresponde a tu negocio. Los cambios se aplican a las próximas ventas y conservan el historial.</p>
+  {% endif %}
   {% set cur_scope = company_tax.vat_scope | default('none') %}
   {% set cur_mode = 'responsible_all' if (company_tax.status == 'responsible' and cur_scope == 'all_products') else ('responsible_partial' if company_tax.status == 'responsible' else company_tax.status) %}
   {% set cur_rate = '5' if ((company_tax.default_vat_rate | default('19') | float | round | int) == 5) else '19' %}
@@ -29,8 +32,8 @@
 
     <div id="company-tax-apply-wrap" style="display: {% if cur_mode in ('responsible_all', 'not_responsible') %}block{% else %}none{% endif %}; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-subtle); border: var(--border-subtle);">
       <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; font-size: 13px;">
-        <input type="checkbox" id="company-tax-apply-products" checked style="margin-top: 2px;">
-        <span>Aplicar automáticamente esta tarifa a todos los productos activos del catálogo actual (las ventas anteriores no se modifican).</span>
+        <input type="checkbox" id="company-tax-apply-products" style="margin-top: 2px;">
+        <span>Reemplazar también las tarifas guardadas de todos los productos activos. Las nuevas ventas ya aplican la condición de la empresa. Deja la casilla sin marcar para conservar las tarifas individuales al volver al modo mixto. Las ventas anteriores se mantienen.</span>
       </label>
     </div>
 

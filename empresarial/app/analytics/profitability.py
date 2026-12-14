@@ -104,6 +104,7 @@ def compute_pure_profitability(
 
     below_cost_loss_cop = Decimal("0.00")
     below_cost_items_count = 0
+    archived_revenue = Decimal("0.00")
 
     for item in sale_items:
         sid = str(item["sale_id"])
@@ -119,7 +120,7 @@ def compute_pure_profitability(
         if cutoff_30d <= occurred_at <= ref_now:
             sold_30d_products.add(pid)
 
-        if sid not in period_sales or pid not in prod_stats:
+        if sid not in period_sales:
             continue
 
         qty = _q3(Decimal(str(item["quantity"])))
@@ -129,6 +130,13 @@ def compute_pure_profitability(
 
         line_net_rev = _q2(_q2(qty * unit_price) - discount)
         line_cogs = _q2(qty * unit_cost)
+        if pid not in prod_stats:
+            # Los artículos archivados siguen formando parte de las ventas del período.
+            archived_revenue += line_net_rev
+            if line_net_rev < line_cogs:
+                below_cost_loss_cop += line_cogs - line_net_rev
+                below_cost_items_count += 1
+            continue
 
         st = prod_stats[pid]
         st["units_sold"] += qty
@@ -299,6 +307,8 @@ def compute_pure_profitability(
 
     # Distribución por categoría de producto (sobre ventas netas del periodo)
     cat_totals: dict[str, Decimal] = {}
+    if archived_revenue:
+        cat_totals["Productos archivados"] = archived_revenue
     for row in product_rows_all:
         cat = str(row.get("category") or "General")
         rev_val = Decimal(str(row.get("net_revenue") or "0"))

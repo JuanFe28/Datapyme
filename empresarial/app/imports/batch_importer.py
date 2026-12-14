@@ -99,16 +99,18 @@ def parse_tabular_upload(filename: str, content: bytes) -> list[dict[str, str]]:
 
         wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
         ws = wb.active
-        iterator = ws.iter_rows(values_only=True)
+        from app.imports.smart_excel_mapper import _excel_value
+
+        iterator = ws.iter_rows()
         try:
             header_row = next(iterator)
         except StopIteration:
             return []
-        headers = [str(h or "").strip().lower() for h in header_row]
+        headers = [str(h.value or "").strip().lower() for h in header_row]
         for raw_row in iterator:
             row_dict = {
                 headers[idx]: "" if val is None else str(val).strip()
-                for idx, val in enumerate(raw_row)
+                for idx, val in enumerate(map(_excel_value, raw_row))
                 if idx < len(headers) and headers[idx]
             }
             if any(row_dict.values()):
@@ -130,6 +132,13 @@ def import_products_batch(
     sheet_name: str | None = None,
     header_row_index: int = 1,
 ) -> dict[str, Any]:
+    from app.core.company_tax import tax_profile
+    from app.imports.smart_excel_mapper import _vat_percentage
+
+    if mode == "commit":
+        db.query(Tenant).filter_by(id=tenant_id).with_for_update().one()
+    require_vat = tax_profile(db, tenant_id)["vat_scope"] == "per_product"
+
     valid_rows: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
 
@@ -142,6 +151,7 @@ def import_products_batch(
             mapping=mapping,
             sheet_name=sheet_name,
             header_row_index=header_row_index,
+            require_vat=require_vat,
         )
         raw_rows: list[dict[str, Any]] = list(parsed)
         for item in parsed:
@@ -177,7 +187,9 @@ def import_products_batch(
                 sale_price = parse_colombian_decimal(
                     r.get("sale_price") or r.get("precio") or r.get("venta") or "0", TWO_PLACES
                 )
-                vat_rate = parse_colombian_decimal(r.get("vat_rate") or r.get("iva", "19"), TWO_PLACES)
+                vat_rate = _vat_percentage(
+                    r.get("vat_rate") or r.get("iva"), idx, default=None if require_vat else "19.00"
+                )
                 initial_stock = parse_colombian_decimal(
                     r.get("initial_stock") or r.get("stock", "0"), THREE_PLACES
                 )
@@ -206,8 +218,6 @@ def import_products_batch(
             except (ValueError, KeyError, TypeError, HTTPException) as exc:
                 errors.append({"row": idx, "message": str(exc)})
 
-    if mode == "commit":
-        db.query(Tenant).filter_by(id=tenant_id).with_for_update().one()
     seen = {sku.upper() for (sku,) in db.query(Product.sku).filter_by(tenant_id=tenant_id)}
     checked_rows = []
     for idx, item in enumerate(valid_rows, start=2):

@@ -188,6 +188,29 @@ _PRIMARY_SALE_PRICE_SYNONYMS: list[str] = [
 ]
 
 
+def _excel_value(cell: Any) -> Any:
+    """Conservar el porcentaje mostrado en Excel, que almacena 19 % como 0.19."""
+    value = cell.value
+    if isinstance(value, (float, int)) and "%" in (cell.number_format or ""):
+        return f"{Decimal(str(value)) * 100:f}%"
+    return value
+
+
+def _vat_percentage(value: Any, row: int, *, default: str | None = None) -> Decimal:
+    text = "" if value is None else str(value).strip()
+    if not text:
+        if default is None:
+            raise HTTPException(422, f"Fila {row}: indica el IVA del producto, incluso si es 0.")
+        return Decimal(default)
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d+)?\s*%?", text):
+        rate = Decimal(text.rstrip("%").strip().replace(",", "."))
+        if rate <= 100 and rate == rate.quantize(Decimal("0.01")):
+            return rate.quantize(Decimal("0.01"))
+    raise HTTPException(
+        422, f"Fila {row}: revisa la tarifa de IVA. Usa un porcentaje entre 0 y 100 con hasta dos decimales."
+    )
+
+
 def _clean_header_label(val: Any) -> str:
     """Normaliza espacios duros (NBSP) y saltos de línea en nombres de columna."""
     return re.sub(r"\s+", " ", str(val or "").replace("\xa0", " ")).strip()
@@ -1067,6 +1090,7 @@ def parse_mapped_workbook_products(
     mapping: dict[str, str],
     sheet_name: str | None = None,
     header_row_index: int = 1,
+    require_vat: bool = False,
 ) -> list[dict[str, Any]]:
     """
     Lee el archivo completo aplicando el mapeo de columnas del usuario o inferido.
@@ -1086,8 +1110,8 @@ def parse_mapped_workbook_products(
         sheets = list(wb.sheetnames)
         target = sheet_name if (sheet_name and sheet_name in sheets) else sheets[0]
         ws = wb[target]
-        for row in ws.iter_rows(values_only=True):
-            raw_rows.append(list(row))
+        for row in ws.iter_rows():
+            raw_rows.append([_excel_value(c) for c in row])
         wb.close()
 
     if len(raw_rows) < header_row_index:
@@ -1117,7 +1141,7 @@ def parse_mapped_workbook_products(
         if field in field_to_idx:
             idx = field_to_idx[field]
             if idx < len(row) and row[idx] is not None:
-                return _clean_header_label(row[idx])
+                return str(row[idx]).strip() if field == "vat_rate" else _clean_header_label(row[idx])
         return ""
 
     for row_num, row_data in enumerate(raw_rows[header_row_index:], start=header_row_index + 1):
@@ -1173,9 +1197,9 @@ def parse_mapped_workbook_products(
         sale_dec = read_number(get_val(row_data, "sale_price"), "sale_price", "0.01", row_num)
         stock_dec = read_number(get_val(row_data, "initial_stock"), "initial_stock", "0.001", row_num)
         min_stock_dec = read_number(get_val(row_data, "min_stock"), "min_stock", "0.001", row_num)
-        vat_dec = read_number(get_val(row_data, "vat_rate") or "19", "vat_rate", "0.01", row_num)
-        if vat_dec > 100:
-            raise HTTPException(status_code=422, detail=f"Fila {row_num}: tarifa IVA fuera de rango.")
+        vat_dec = _vat_percentage(
+            get_val(row_data, "vat_rate"), row_num, default=None if require_vat else "19.00"
+        )
 
         name_key = normalize_text(raw_name)
         if is_auto_sku and name_key in auto_idx_by_name_key:
@@ -1739,8 +1763,8 @@ def analyze_unified_workbook(
             else:
                 visible_sheets.append(s_name)
             matrix: list[list[Any]] = []
-            for row in ws.iter_rows(values_only=True):
-                matrix.append(list(row))
+            for row in ws.iter_rows():
+                matrix.append([_excel_value(c) for c in row])
                 if len(matrix) > MAX_ROWS_LIMIT + MAX_SCAN_ROWS:
                     break
             sheets_matrices.append((s_name, matrix))
@@ -1773,7 +1797,7 @@ def analyze_unified_workbook(
         unit: str,
         cost_price: Decimal,
         sale_price: Decimal,
-        vat_rate: Decimal,
+        vat_rate: Decimal | None,
         initial_stock: Decimal,
         min_stock: Decimal,
         sheet_name: str,
@@ -1838,7 +1862,8 @@ def analyze_unified_workbook(
             "unit": normalize_unit_of_measure(unit),
             "cost_price": cost_price,
             "sale_price": sale_price,
-            "vat_rate": vat_rate if vat_rate <= Decimal("100.00") else Decimal("0.00"),
+            "vat_rate": vat_rate if vat_rate is not None else Decimal("0.00"),
+            "vat_explicit": vat_rate is not None,
             "initial_stock": initial_stock,
             "min_stock": min_stock,
             "sheet_name": sheet_name,
@@ -1987,9 +2012,9 @@ def analyze_unified_workbook(
                 continue
             vat_raw = cell(row, p_map, "vat_rate")
             vat_val = (
-                _normalize_unified_decimal(vat_raw, "0.01", "0")
-                if vat_raw is not None
-                else Decimal("0.00")
+                _vat_percentage(vat_raw, row_idx + 1)
+                if vat_raw is not None and str(vat_raw).strip()
+                else None
             )
             min_stock_val = _normalize_unified_decimal(cell(row, p_map, "min_stock"), "0.001", "2")
             cat_val = _clean_header_label(cell(row, p_map, "category")) or "General"
@@ -2374,6 +2399,7 @@ def analyze_unified_workbook(
                 "cost_price": str(p["cost_price"]),
                 "sale_price": str(p["sale_price"]),
                 "vat_rate": str(p["vat_rate"]),
+                "vat_explicit": p["vat_explicit"],
                 "initial_stock": str(p["initial_stock"]),
                 "min_stock": str(p["min_stock"]),
                 "stock_is_remaining": bool(p.get("stock_is_remaining")),

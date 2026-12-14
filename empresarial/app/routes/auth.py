@@ -548,7 +548,7 @@ def activate_account_submit(
     confirm_password: str = Form(...),
     accept_data_policy: bool = Form(False),
     accept_aggregate_stats: bool = Form(False),
-    tax_status: str = Form("pending"),
+    tax_status: str | None = Form(None),
     vat_scope: str = Form(""),
     default_vat_rate: str = Form("0"),
     db: Session = Depends(get_db),
@@ -617,7 +617,7 @@ def activate_account_submit(
     user.password_changed_at = utcnow()
     tenant.research_stats_opt_in = bool(accept_aggregate_stats)
 
-    if tax_status in ("responsible", "not_responsible"):
+    if tax_status in ("responsible", "not_responsible", "pending"):
         norm_st, norm_scope, norm_rate = normalize_tax_settings(
             tax_status,
             vat_scope or None,

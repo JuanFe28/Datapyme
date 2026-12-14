@@ -136,6 +136,8 @@ def validate_answers(values: dict[str, str]) -> dict[str, str]:
                 422, "Revisa los comentarios. Evita contactos, enlaces y números largos."
             )
         clean[key] = value
+    if not any(clean.get(key) for key in COMMENTS):
+        raise HTTPException(422, "Cuéntanos qué te sirvió, qué te costó o qué cambiarías.")
     return clean
 
 

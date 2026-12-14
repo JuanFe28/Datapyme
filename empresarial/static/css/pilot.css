@@ -19,8 +19,9 @@ body:has(#pilot-dialog[open]) { overflow: hidden; }
 #pilot-dialog .pilot-primary:hover { background: var(--accent-primary-hover); }
 #pilot-dialog :is(button, input, select, textarea):focus-visible { outline: 3px solid #129384; outline-offset: 2px; }
 #pilot-dialog button:disabled { opacity: .6; cursor: wait; }
-#pilot-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
-#pilot-actions button, #pilot-dialog .pilot-link { background: var(--surface-canvas); color: var(--ink-secondary); border: 1px solid #d5dfe4; font-size: 14px; flex: 1 1 160px; }
+#pilot-questions { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+#pilot-questions legend { color: var(--accent-primary-hover); font-weight: 650; padding: 0 0 14px; }
+#pilot-dialog .pilot-link { background: var(--surface-canvas); color: var(--ink-secondary); border: 1px solid #d5dfe4; font-size: 14px; }
 #pilot-dialog .pilot-link { width: 100%; margin-top: 8px; }
 #pilot-dialog .pilot-note { font-size: 13px; }
 .pilot-field { display: block; color: var(--ink-primary); font-size: 15px; font-weight: 600; line-height: 1.45; margin-bottom: 18px; }

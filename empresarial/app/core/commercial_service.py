@@ -103,7 +103,11 @@ def parse_colombian_decimal(value: Any, places: Decimal = TWO_PLACES) -> Decimal
         return Decimal(0).quantize(places)
     if not re.fullmatch(r"-?\d+(?:[.,]\d+)*", s):
         raise HTTPException(status_code=422, detail="Formato numérico inválido.")
-    if "." in s and "," in s:
+    if re.fullmatch(r"-?\d{1,3}(?:\.\d{3}){2,}", s) or (
+        ("$" in str(value) or "COP" in str(value)) and re.fullmatch(r"-?\d{1,3}\.\d{3}", s)
+    ):
+        s = s.replace(".", "")
+    elif "." in s and "," in s:
         if s.rfind(",") > s.rfind("."):
             s = s.replace(".", "").replace(",", ".")
         else:

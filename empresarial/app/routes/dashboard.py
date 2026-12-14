@@ -14,7 +14,7 @@ from app.analytics.action_advisor import compute_weekly_action_plan
 from app.analytics.kpis import get_tenant_kpis_payload
 from app.analytics.profitability import get_tenant_profitability_payload
 from app.core.commercial_service import serialize_product
-from app.core.company_tax import tax_profile
+from app.core.company_tax import effective_vat_rate, tax_profile
 from app.core.dependencies import SESSION_COOKIE, get_current_context, get_db
 from app.core.jinja_filters import serialize_sale
 from app.core.models import (
@@ -142,7 +142,7 @@ def build_pagination_window(current_page: int, total_pages: int) -> list[int | N
 
 def _attach_final_prices(items: list[dict[str, Any]], current_tax: dict[str, Any]) -> None:
     for product in items:
-        rate = Decimal(product["vat_rate"]) if current_tax["status"] == "responsible" else Decimal(0)
+        rate = effective_vat_rate(current_tax, Decimal(product["vat_rate"]))
         product["final_price"] = str(
             (Decimal(product["sale_price"]) * (1 + rate / 100)).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
@@ -282,22 +282,18 @@ def render_adaptive_dashboard(
     inventory_categories = sorted(
         {str(p["category"]).strip() for p in products if str(p.get("category") or "").strip()}
     )
-    health_source = [p for p in products if not p.get("is_training_data")] or products
+    health_source = [p for p in products if not p.get("is_training_data")]
     inv_out_count = sum(1 for p in health_source if Decimal(p["stock_qty"]) <= 0)
     inv_low_count = sum(
         1 for p in health_source if Decimal(0) < Decimal(p["stock_qty"]) <= Decimal(p["min_stock"])
     )
     inv_ok_count = sum(1 for p in health_source if Decimal(p["stock_qty"]) > Decimal(p["min_stock"]))
-    inv_total_value = sum(
-        (Decimal(p["stock_qty"]) * Decimal(p["cost_price"]) for p in health_source),
-        Decimal("0.00"),
-    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     inventory_health = {
         "out_of_stock": inv_out_count,
         "low_stock": inv_low_count,
         "healthy": inv_ok_count,
         "total_active": len(health_source),
-        "total_value_cop": str(inv_total_value),
+        "total_value_cop": kpi_payload["kpis"]["inventory_value_at_cost"],
     }
 
     tenant_sales = db.query(Sale).filter_by(tenant_id=tenant.id)
@@ -396,10 +392,10 @@ def render_adaptive_dashboard(
         record_event=False,
     )
 
-    all_sales = tenant_sales.all()
+    all_sales = tenant_sales.filter(Sale.is_training_data.is_(False)).all()
     all_items = db.query(SaleItem).filter(SaleItem.tenant_id == tenant.id).all()
     action_plan = compute_weekly_action_plan(
-        products=products,
+        products=health_source,
         sales=[
             {
                 "id": s.id,

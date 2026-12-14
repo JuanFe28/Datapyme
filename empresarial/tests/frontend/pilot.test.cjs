@@ -192,6 +192,44 @@ test('formatQtyValue never renders integers like 1.000 and computePresentationPr
   assert.equal(Math.round((3 * nonExact.unitPrice - nonExact.discount) * 100), 1000000);
 });
 
+test('cash register reconciles company rates, pending status, fractional units and repeated stock', () => {
+  const button = {};
+  const ctx = vm.createContext({
+    Intl, window: {location: {pathname: '/dashboard'}},
+    document: {addEventListener() {}, getElementById: id => id === 'btn-submit-sale' ? button : null, querySelectorAll: () => []},
+  });
+  const run = code => vm.runInContext(code, ctx);
+  run(script);
+  run(`
+    dashboardData = {products: [
+      {id: 'a', sale_price:'10000', vat_rate:'19', stock_qty:'2'},
+      {id: 'b', sale_price:'4000', vat_rate:'5', stock_qty:'10'},
+      {id: 'c', sale_price:'1000', vat_rate:'0', stock_qty:'10'}
+    ]};
+    cartLines = [
+      {product_id:'a', quantity:1.25, custom_line_total:12000},
+      {product_id:'b', quantity:2, custom_line_total:7000},
+      {product_id:'c', quantity:1}
+    ];
+  `);
+  for (const [status, scope, rate, expected] of [
+    ['pending','none',0,0], ['not_responsible','none',0,20000],
+    ['responsible','all_products',5,21000], ['responsible','all_products',19,23800],
+    ['responsible','per_product',19,22630]
+  ]) {
+    ctx.policy = {status,vat_scope:scope,default_vat_rate:rate};
+    run('dashboardData.company_tax = policy; calculateCartTotals()');
+    assert.equal(run('lastCartTotalCop'), expected);
+    assert.equal(button.disabled, status === 'pending');
+  }
+  run("cartLines.push({product_id:'a',quantity:0.751}); calculateCartTotals()");
+  assert.equal(button.disabled, true);
+  run('cartLines[3].quantity=0.75; calculateCartTotals()');
+  assert.equal(button.disabled, false);
+  assert.equal(run('lastCartTotalCop'), 31555);
+  assert.equal(run('lineAmounts(0.005, 1, 19).base'), 0.01);
+});
+
 test('cart custom presentation line total overrides base price and computes exact totals', () => {
   const elements = new Map([
     ['sale-subtotal-display', { textContent: '' }],

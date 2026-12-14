@@ -36,22 +36,30 @@ async function run() {
       await page.click('#pilot-start');
       await shot('calificar');
       assert.equal(await dialog.evaluate(d=>d.scrollWidth <= d.clientWidth+1),true);
+      assert.equal(await dialog.getByRole('button').count(),1);
+      await page.click('#pilot-form [type="submit"]');
+      assert.equal(await dialog.isVisible(),true);
       if(width === 320) {
-        await page.click('[data-action="decline"]');
+        await page.selectOption('#pilot-decision','decline');
+        await page.click('#pilot-form [type="submit"]');
       } else {
-        await page.locator('[data-action="later"]').first().click();
+        await page.selectOption('#pilot-decision','unused');
+        await page.click('#pilot-form [type="submit"]');
         await page.locator('.dp-spotlight-layer').waitFor();
         await page.reload();
         await page.locator('#pilot-return').waitFor();
         assert.equal(await dialog.isVisible(),false);
         await session(false);
         await page.click('#pilot-start');
+        await page.selectOption('#pilot-decision','submit');
         await page.click('#pilot-form [type="submit"]');
         assert.equal(await dialog.isVisible(),true);
-        for(const field of await dialog.locator('select').all()) await field.selectOption({index:1});
+        for(const field of await dialog.locator('fieldset select').all()) await field.selectOption({index:1});
         if (width === 360) await dialog.locator('input[name="price"]').fill('45.000');
-        await dialog.locator('textarea[name="reason"]').fill('Prueba sin datos personales');
         await dialog.locator('input[name="consent"]').check();
+        await page.click('#pilot-form [type="submit"]');
+        await page.locator('#pilot-error').waitFor();
+        await dialog.locator('textarea[name="reason"]').fill('Prueba sin datos personales');
         await shot('envio');
         await page.route('**/api/pilot/feedback', route=>route.fulfill({status:503,json:{detail:'Reintenta'}}), {times:1});
         await page.click('#pilot-form [type="submit"]');

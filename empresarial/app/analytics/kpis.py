@@ -269,9 +269,10 @@ def get_tenant_kpis_payload(
             {"units_sold": Decimal("0.000"), "net_revenue": Decimal("0.00")},
         )
         entry["units_sold"] += Decimal(str(item.quantity)).quantize(THREE_PLACES)
-        entry["net_revenue"] += (
-            Decimal(str(item.quantity)) * Decimal(str(item.unit_price)) - Decimal(str(item.discount))
-        ).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        line_base = (Decimal(str(item.quantity)) * Decimal(str(item.unit_price))).quantize(
+            TWO_PLACES, rounding=ROUND_HALF_UP
+        )
+        entry["net_revenue"] += line_base - Decimal(str(item.discount))
 
     pareto = compute_pareto_and_stagnant(product_dicts, sold_by_product)
     alerts = classify_inventory_alerts(db, tenant_id)

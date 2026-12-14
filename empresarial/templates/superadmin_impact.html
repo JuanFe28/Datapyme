@@ -319,7 +319,7 @@
         <div class="focus-item">
           <div>
             <div style="font-weight: 600; color: var(--ink-primary);">Pendientes de Confirmar</div>
-            <div style="font-size: 11px; color: var(--ink-muted);">Se define al activar cuenta</div>
+            <div style="font-size: 11px; color: var(--ink-muted);">Deben confirmar su condición antes de vender</div>
           </div>
           <span id="tax-dist-pending-badge" class="badge-warning" style="font-size: 13px; font-weight: 700;">
             {{ td.pending_count }} ({{ td.pending_pct }}%)
@@ -328,13 +328,13 @@
 
         <div class="focus-item">
           <div>
-            <div style="font-weight: 600; color: var(--ink-primary);">Catálogo Real Gravado vs. Exento</div>
+            <div style="font-weight: 600; color: var(--ink-primary);">IVA aplicado al catálogo activo</div>
             <div id="tax-dist-rates-detail" style="font-size: 11px; color: var(--ink-muted);">
-              Empresas por tarifa: 19% ({{ td.rate_counts['19'] | default(0) }}) · 5% ({{ td.rate_counts['5'] | default(0) }})
+              Tarifa predeterminada por empresa: 19% ({{ td.rate_counts['19'] | default(0) }}) · 5% ({{ td.rate_counts['5'] | default(0) }})
             </div>
           </div>
           <span id="tax-dist-products-badge" class="badge-neutral" style="font-size: 12px; font-weight: 700;">
-            {{ td.products_taxed_count }} grav. / {{ td.products_exempt_count }} ex.
+            {{ td.products_taxed_count }} con IVA · {{ td.products_without_vat_count }} sin IVA · {{ td.products_pending_count }} pendientes
           </span>
         </div>
       </div>
@@ -1069,8 +1069,8 @@
           setText('tax-dist-notresp-badge', `${td.not_responsible_count ?? 0} (${td.not_responsible_pct ?? 0}%)`);
           setText('tax-dist-pending-badge', `${td.pending_count ?? 0} (${td.pending_pct ?? 0}%)`);
           const rc = td.rate_counts || {};
-          setText('tax-dist-rates-detail', `Empresas por tarifa: 19% (${rc['19'] ?? 0}) · 5% (${rc['5'] ?? 0})`);
-          setText('tax-dist-products-badge', `${td.products_taxed_count ?? 0} grav. / ${td.products_exempt_count ?? 0} ex.`);
+          setText('tax-dist-rates-detail', `Tarifa predeterminada por empresa: 19% (${rc['19'] ?? 0}) · 5% (${rc['5'] ?? 0})`);
+          setText('tax-dist-products-badge', `${td.products_taxed_count ?? 0} con IVA · ${td.products_without_vat_count ?? 0} sin IVA · ${td.products_pending_count ?? 0} pendientes`);
 
           const tbody = document.getElementById('impact-subsectors-tbody');
           if (tbody) {

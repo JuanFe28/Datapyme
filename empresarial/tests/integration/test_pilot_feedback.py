@@ -35,6 +35,7 @@ def test_pilot_requires_explicit_consent_and_proper_answers(client):
         payload | {"consent": False},
         payload | {"consent": "yes"},
         payload | {"answers": {}},
+        payload | {"answers": payload["answers"] | {"reason": "  ", "change": ""}},
         payload | {"user_id": "otro"},
         payload | {"action": "decline"},
         payload | {"answers": payload["answers"] | {"future": "Sí"}},
@@ -63,6 +64,8 @@ def test_survey_separates_participation_and_results_and_restricts_export(client)
         data = valid()
         data["answers"]["price"] = ["0", "45.000", "70000"][i]
         data["answers"]["change"] = "=1+1" if i == 0 else "<b>Más claro</b>"
+        if i == 0:
+            data["answers"]["reason"] = ""
         assert client.post(URL, headers=u, json=data).status_code == 201
         assert 'id="pilot-dialog"' not in client.get("/dashboard", headers=u).text
         assert client.get(DOWNLOAD, headers=u).status_code == 403

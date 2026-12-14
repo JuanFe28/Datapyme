@@ -1170,8 +1170,7 @@ function initInventoryChart(requestedMode = 'auto') {
   if (!ctx || !window.Chart) return;
 
   const catalog = getProductsCatalog();
-  const realCatalog = catalog.filter((p) => !p.is_training_data);
-  const sourceProds = realCatalog.length ? realCatalog : catalog;
+  const sourceProds = catalog.filter((p) => !p.is_training_data);
 
   const alertProds = sourceProds
     .filter((p) => (parseFloat(p.stock_qty) || 0) <= (parseFloat(p.min_stock) || 0))
@@ -1540,7 +1539,7 @@ function renderSaleSearchResults(rawQuery) {
     const priceDiv = document.createElement('div');
     priceDiv.className = 'price-cell';
     priceDiv.style.fontWeight = '700';
-    priceDiv.textContent = formatCOP(p.sale_price || 0);
+    priceDiv.textContent = p.final_price != null ? formatCOP(p.final_price) : formatCOP(p.sale_price || 0);
     const badgeSpan = document.createElement('span');
     badgeSpan.className = isOut ? 'badge-danger' : stock <= minStock ? 'badge-warning' : 'badge-success';
     badgeSpan.textContent = isOut ? 'Agotado' : stock <= minStock ? 'Bajo' : 'Disponible';
@@ -1924,9 +1923,8 @@ function scaledUnsigned(value, places) {
 }
 
 function effectiveProductVatRate(prod) {
-  const rawTaxStatus = dashboardData.company_tax?.status || 'pending';
-  const taxStatus = rawTaxStatus === 'pending' && window.__SPOTLIGHT_TRAINING_ACTIVE__ ? 'not_responsible' : rawTaxStatus;
-  if (taxStatus === 'not_responsible') return 0;
+  const taxStatus = dashboardData.company_tax?.status;
+  if (taxStatus !== 'responsible') return 0;
   const vatScope = dashboardData.company_tax?.vat_scope || (taxStatus === 'responsible' ? 'per_product' : 'none');
   if (taxStatus === 'responsible' && vatScope === 'all_products') {
     return Number(dashboardData.company_tax?.default_vat_rate || 19);
@@ -1942,8 +1940,8 @@ function lineAmounts(quantity, price, rate) {
 
 function calculateCartTotals() {
   const prods = getProductsCatalog();
-  let grossSum = 0;
-  let vatTotal = 0;
+  let subtotalCents = 0n;
+  let totalVatCents = 0n;
   const rawTaxStatus = dashboardData.company_tax?.status || 'pending';
   const taxStatus = rawTaxStatus === 'pending' && window.__SPOTLIGHT_TRAINING_ACTIVE__ ? 'not_responsible' : rawTaxStatus;
   const vatScope = dashboardData.company_tax?.vat_scope || (taxStatus === 'responsible' ? 'per_product' : 'none');
@@ -1990,13 +1988,14 @@ function calculateCartTotals() {
       : lineAmounts(qty, line.unit_price, rate).base;
     const baseCents = scaledUnsigned(baseAfterDiscount.toFixed(2), 2);
     const vatCents = (baseCents * scaledUnsigned(rate, 2) + 5000n) / 10000n;
-    grossSum += Number(baseCents) / 100;
-    vatTotal += Number(vatCents) / 100;
+    subtotalCents += baseCents;
+    totalVatCents += vatCents;
   });
 
   // Base e IVA por artículo; el servidor confirma los importes definitivos.
-  const subtotal = grossSum;
-  const total = subtotal + vatTotal;
+  const subtotal = Number(subtotalCents) / 100;
+  const vatTotal = Number(totalVatCents) / 100;
+  const total = Number(subtotalCents + totalVatCents) / 100;
 
   const subtotalEl = document.getElementById('sale-subtotal-display');
   const vatEl = document.getElementById('sale-vat-display');
@@ -2056,7 +2055,7 @@ function calculateCartTotals() {
 
     const deltaNote = row.querySelector?.('.cart-stock-delta-note');
     if (deltaNote) {
-      const remaining = (Number(prod?.stock_qty || 0) - Number(line.quantity || 0));
+      const remaining = Number(scaledUnsigned(prod?.stock_qty, 3) - (quantitiesByProduct.get(line.product_id) || 0n)) / 1000;
       const over = remaining < -0.0005;
       deltaNote.classList?.toggle('over-stock', over);
       if (line.quantity > 0 && prod) {
@@ -3190,7 +3189,8 @@ async function handleEditProductSubmit(e) {
     unit: document.getElementById('edit-prod-unit').value,
     cost_price: document.getElementById('edit-prod-cost').value,
     sale_price: document.getElementById('edit-prod-price').value,
-    vat_rate: document.getElementById('edit-prod-vat-rate').value,
+    vat_rate: document.getElementById('edit-prod-vat-rate').disabled
+      ? undefined : document.getElementById('edit-prod-vat-rate').value,
     min_stock: document.getElementById('edit-prod-min-stock').value,
     image_url: document.getElementById('edit-prod-image-url')?.value || null,
   };
@@ -3488,7 +3488,7 @@ function updateProductVatPreview(prefix) {
         ? Number(ct.default_vat_rate || 19)
         : Number(vatEl?.value || 0);
 
-  if (taxStatus !== 'not_responsible' && rate > 0 && price > 0) {
+  if (taxStatus === 'responsible' && rate > 0 && price > 0) {
     const amt = lineAmounts(1, price, rate);
     previewText.textContent = `Base: ${formatCOP(amt.base)} · IVA (${rate}%): ${formatCOP(amt.vat)} · Total al cliente: ${formatCOP(amt.base + amt.vat)}`;
     previewBox.style.display = 'block';
@@ -3508,7 +3508,7 @@ function extractVatFromGrossPrice(prefix) {
     taxStatus === 'responsible' && vatScope === 'all_products'
       ? Number(ct.default_vat_rate || 19)
       : Number(vatEl?.value || 0);
-  if (gross > 0 && rate > 0 && priceEl) {
+  if (taxStatus === 'responsible' && gross > 0 && rate > 0 && priceEl) {
     priceEl.value = (Math.round((gross / (1 + rate / 100)) * 100) / 100).toFixed(2);
     updateProductVatPreview(prefix);
     if (prefix === 'edit-prod') calculateEditProductMargin();

@@ -26,6 +26,7 @@ from app.core.models import (
 )
 from app.core.security import sha256_hex
 from app.imports.batch_importer import parse_tabular_upload
+from app.imports.smart_excel_mapper import _vat_percentage
 
 
 def import_historical_sales(
@@ -70,7 +71,7 @@ def import_historical_sales(
             qty = parse_colombian_decimal(row["quantity"], THREE_PLACES)
             price = parse_colombian_decimal(row["unit_price"])
             cost = parse_colombian_decimal(row["unit_cost"])
-            rate = parse_colombian_decimal(row["vat_rate"])
+            rate = _vat_percentage(row["vat_rate"], idx)
             discount = parse_colombian_decimal(row.get("discount") or "0")
             subtotal = (qty * price).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
             if (

@@ -1,3 +1,35 @@
+# Encuesta de cierre y revisión de ventas e IVA
+
+## Fecha, hora y autor
+
+14 de diciembre de 2026, 18:05 en Bogotá. Codex para Alvino. Rama `feat/encuesta-piloto-20261214`, sobre `a3844d9`.
+
+## Fase y actividad del F-DC-124
+
+Objetivo 3. Obtener retroalimentación de usuarios del prototipo y comprobar el funcionamiento de las tareas sobre las que se solicita opinión.
+
+## Cambios
+
+El aviso inicial tiene una sola acción. El formulario requiere decidir cómo continuar. Quien participe debe consentir y contestar al menos una pregunta abierta. Quien no haya probado el producto puede conocerlo antes de opinar. Las personas que declinan quedan fuera de los resultados.
+
+El catálogo, la caja y el informe de SuperAdmin emplean la condición efectiva de IVA. Las cuentas pendientes deben confirmarla antes de registrar ventas o importar ventas en un libro unificado. Se revisaron las tarifas en Excel, los descuentos, el redondeo por línea, las cantidades acumuladas en caja y los ingresos de artículos archivados en las gráficas. Los datos de práctica quedan fuera de los indicadores revisados.
+
+## Pruebas y alcance
+
+Los casos sintéticos de conciliación reproducen una venta de tres artículos con unidades fraccionadas y descuentos. Con una base de $20.000 y costo de $13.100 se esperan $6.900 de utilidad bruta y un margen del 34,5 %. Los totales cobrados son $20.000 sin IVA, $21.000 al 5 %, $23.800 al 19 % y $22.630 con tarifas por artículo. Se comparan caja, catálogo, indicadores, distribuciones, inventario y anulación.
+
+Pasaron 127 pruebas de Python en el entorno local, las cinco de PostgreSQL 17 en una instancia temporal aparte y 20 pruebas de JavaScript. Ruff sin hallazgos. Starlette avisó sobre una dependencia del cliente de pruebas. En Chromium a 1280, 360 y 320 píxeles se comprobó la invitación, la decisión, el comentario obligatorio, el reintento tras fallo y el regreso al recorrido. No se ejecutó la suite histórica completa de navegador ni se accedió a datos de producción.
+
+## Arranque y comprobaciones
+
+Seguir la [guía del piloto](empresarial/docs/ENCUESTA_PILOTO.md). Revisar respaldo y exclusión del piloto interno, desplegar Empresarial y comprobar la versión en `/ready`. Para las empresas que usaron el importador anterior, revisar el motivo de la última confirmación en Mis Datos. La actualización conserva las ventas históricas.
+
+## Siguiente paso
+
+Juan Felipe despliega la rama o la integra antes de actualizar. Comprobar el aviso en una sesión autorizada. Tras la participación de al menos tres empresas distintas, el equipo podrá consultar el detalle en SuperAdmin y analizar los comentarios por tema. En el F-DC-125, distinguir estas opiniones de las evaluaciones observadas y de las entrevistas.
+
+---
+
 # Encuesta posterior al uso en Empresarial
 
 ## Fecha, hora y autor
