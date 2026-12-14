@@ -6,6 +6,7 @@
 </style>
 <header><p><small>DATAPYME &nbsp; / &nbsp; PLAN DE NEGOCIOS</small></p><h1>¿Cuántas cuentas cubren el servicio?</h1><p>Simulación en pesos colombianos a doce meses. Todos los valores son supuestos de trabajo. Sustitúyanlos con sus costos y precios documentados antes de tomar decisiones.</p></header>
 <nav id="presets" aria-label="Restablecer escenario"></nav>
+<p><small>En «Central sin reserva» se descuentan 180.000 COP al mes del escenario central. Es una comparación para doce meses sin gasto de alojamiento, datos ni copias. El trabajo del equipo sigue incluido.</small></p>
 <form id="inputs" onsubmit="return false">
 <label>Cuota neta mensual<input required id="price" type="number" min="0" max="10000000"></label>
 <label>Altas netas al mes<input required id="growth" type="number" min="0" max="100000"></label>
@@ -44,9 +45,9 @@ function draw(label){
  el('results').innerHTML=cards.map(([key,v])=>'<article>'+key+'<b>'+v+'</b></article>').join('');
  el('rows').innerHTML=flow.map(row=>'<tr>'+row.map(n=>'<td class="'+(n<0?'neg':'')+'">'+fmt(n)+'</td>').join('')+'</tr>').join('')
 }
-for(const [name,p,n] of [['Prudente',45000,1],['Central',60000,3],['Expansivo',75000,5]]){
+for(const [name,p,n,fixed=900000] of [['Prudente',45000,1],['Central',60000,3],['Expansivo',75000,5],['Central sin reserva',60000,3,720000]]){
  const btn=document.createElement('button');btn.textContent=name;
- btn.onclick=()=>{for(const b of el('presets').children)b.setAttribute('aria-pressed',b===btn);controls.forEach((x,i)=>x.value=[p,n,10000,900000,1200000][i]);draw('Escenario '+name.toLowerCase())};
+ btn.onclick=()=>{for(const b of el('presets').children)b.setAttribute('aria-pressed',b===btn);controls.forEach((x,i)=>x.value=[p,n,10000,fixed,1200000][i]);draw('Escenario '+name.toLowerCase())};
  el('presets').append(btn)
 }
 el('inputs').oninput=()=>{for(const b of el('presets').children)b.setAttribute('aria-pressed',false);draw('Escenario personalizado')};

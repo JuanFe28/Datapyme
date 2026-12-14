@@ -1,6 +1,16 @@
 # Datapyme · Material de apoyo al plan de negocios
 
-## Revisión del 14 de diciembre de 2026
+## Revisión posterior a la integración de f424c37
+
+**Usar [F_DC_125_revision_14_dic.7z](F_DC_125_revision_14_dic.7z) para la revisión con el director.** Conserva la clave de la entrega anterior. Extraer fuera del repositorio y abrir `LEER_PRIMERO.md`. El paquete incluye el documento actualizado, el contraste del piloto, la bibliografía, las gráficas agregadas y el simulador con su prueba. Mantener el material académico fuera del servidor.
+
+Se cotejaron los objetivos con el texto del PDF del F-DC-124 y se actualizó la evidencia de la versión integrada. La nota de contraste distingue las pruebas de software de las observaciones comerciales. Queda por comprobar la autonomía de los participantes y recoger su valoración. El informe es una copia para revisión.
+
+El simulador conserva las tres proyecciones de referencia. El botón «Central sin reserva» permite aislar el efecto de retirar la provisión para infraestructura durante doce meses. Los siete casos de `test.cjs` comprueban 91 saldos. Esta rama solo cambia material académico y no requiere despliegue.
+
+SHA-256 de la revisión `1ae28a183dcd9c22c70d821c3f693a96750970797df6e32a081a92ef5fb0ed5e`.
+
+## Entrega anterior del 14 de diciembre de 2026
 
 Descarga [Datapyme_14_dic.7z](Datapyme_14_dic.7z) y extráelo con 7-Zip fuera del repositorio. El archivo está cifrado y la clave se comparte por separado. Abre primero `LEER_PRIMERO.md`. La copia para el equipo incluye el Word editable, el PDF de 93 páginas, la bibliografía RIS, las gráficas agregadas, la guía de campo y el modelo financiero. El documento omite los números de identificación de portada.
 
