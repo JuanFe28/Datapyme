@@ -396,21 +396,29 @@
 
     const dataEl = document.getElementById('dashboard-data');
     if (!dataEl) return;
-    try {
-      const dash = JSON.parse(dataEl.textContent);
-      tourScope = dash.tour_scope;
-      for (const sku of dash.practice_skus || []) usedPracticeSkus.add(sku.toUpperCase());
-      const saved = readState();
-      if (tourScope && saved?.scope === tourScope && saved.active && Number.isInteger(saved.step)) {
-        practiceProductId = saved.practiceProductId;
-        const needsCart = STEPS[saved.step]?.openDrawer === 'drawer-sale';
-        const hasPractice = dash.products?.some(p => p.is_training_data && Number(p.stock_qty) > 0);
-        renderStep(needsCart && !hasPractice ? STEPS.findIndex(s => s.prefillProduct) : saved.step);
-      } else if (dash.initial_section !== 'section-sales' && dash.onboarding_tour_completed === false && dash.products?.length === 0) {
-        renderStep(0);
+    const survey = document.getElementById('pilot-dialog');
+    if (survey?.open) {
+      survey.addEventListener('close', resumeTour, { once: true });
+    } else {
+      resumeTour();
+    }
+    function resumeTour() {
+      try {
+        const dash = JSON.parse(dataEl.textContent);
+        tourScope = dash.tour_scope;
+        for (const sku of dash.practice_skus || []) usedPracticeSkus.add(sku.toUpperCase());
+        const saved = readState();
+        if (tourScope && saved?.scope === tourScope && saved.active && Number.isInteger(saved.step)) {
+          practiceProductId = saved.practiceProductId;
+          const needsCart = STEPS[saved.step]?.openDrawer === 'drawer-sale';
+          const hasPractice = dash.products?.some(p => p.is_training_data && Number(p.stock_qty) > 0);
+          renderStep(needsCart && !hasPractice ? STEPS.findIndex(s => s.prefillProduct) : saved.step);
+        } else if (dash.initial_section !== 'section-sales' && dash.onboarding_tour_completed === false && dash.products?.length === 0) {
+          renderStep(0);
+        }
+      } catch (error) {
+        console.error('No se pudo iniciar el recorrido:', error);
       }
-    } catch (error) {
-      console.error('No se pudo iniciar el recorrido:', error);
     }
   });
 

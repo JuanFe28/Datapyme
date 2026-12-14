@@ -56,6 +56,26 @@ class Tenant(Base):
     )
 
 
+class PilotReceipt(Base):
+    """Una decisión por usuario y campaña. Sin referencia a la respuesta."""
+
+    __tablename__ = "pilot_receipts"
+    campaign = Column(String(40), primary_key=True)
+    user_id = Column(String(36), ForeignKey("users.id"), primary_key=True)
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False)
+    participated = Column(Boolean, nullable=False)
+
+
+class PilotAnswer(Base):
+    """Respuesta sin cuenta, empresa, fecha exacta, correo ni dirección IP."""
+
+    __tablename__ = "pilot_answers"
+    id = Column(String(36), primary_key=True, default=new_uuid)
+    campaign = Column(String(40), nullable=False, index=True)
+    consent = Column(Boolean, nullable=False)
+    answers = Column(JSON, nullable=False)
+
+
 class CompanyTaxChange(Base):
     __tablename__ = "company_tax_changes"
     id = Column(String(36), primary_key=True, default=new_uuid)

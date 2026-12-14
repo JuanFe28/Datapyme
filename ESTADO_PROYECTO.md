@@ -1,3 +1,31 @@
+# Encuesta posterior al uso en Empresarial
+
+## Fecha, hora y autor
+
+14 de diciembre de 2026, jornada de la tarde en Bogotá. Codex para Alvino, con base en la revisión f424c37.
+
+## Fase y actividad del F-DC-124
+
+Objetivo 3. Recoger opiniones sobre la utilidad del prototipo y las funciones prioritarias. El instrumento es una encuesta voluntaria complementaria.
+
+## Cambios
+
+El tablero invita una vez por usuario de empresa y campaña. Las opciones permiten probar primero, participar con consentimiento o declinar. El informe privado de SuperAdmin separa el número de personas del de empresas y agrupa las respuestas por pregunta. Se mantiene separada la evaluación observada de Research Studio.
+
+## Pruebas y alcance
+
+Se aprobaron 119 pruebas locales de unidad, seguridad e integración, cinco adicionales en PostgreSQL 17 y 19 de JavaScript. Se comprobó el flujo de la encuesta en Chromium a 1280, 360 y 320 píxeles con usuarios sintéticos. Se verificaron el aviso, la postergación, el rechazo voluntario, el reintento, la persistencia, el umbral del CSV y el control de duplicados. Ruff pasó sin observaciones. Starlette avisó de una futura incompatibilidad del cliente de pruebas. No se actualizó producción ni se recogieron opiniones de participantes durante las pruebas.
+
+## Arranque y comprobaciones
+
+Seguir la [guía de despliegue y lectura](empresarial/docs/ENCUESTA_PILOTO.md). La encuesta se activa con el arranque de Empresarial, sin una migración manual. El equipo interno debe abstenerse de enviar evaluaciones de prueba a producción.
+
+## Siguiente paso
+
+El responsable del servidor debe desplegar Empresarial y verificar la versión publicada. Al cerrar la campaña, conservar en privado el informe y separar las opiniones del uso observado en el F-DC-125.
+
+---
+
 # Entrega al responsable del repositorio
 
 ## Fecha, hora y autor

@@ -19,6 +19,7 @@ from app.core.dependencies import (
     get_superadmin_user,
 )
 from app.core.models import CompanyUIPreference, SessionToken, Tenant, User, utcnow
+from app.core.pilot import report
 from app.core.provisioning_service import provision_real_client_tenant
 from app.core.research_sync_service import (
     DENSITY_LABELS,
@@ -157,6 +158,7 @@ def render_superadmin_impact(
             "telemetry": telemetry,
             "real_clients": real_clients,
             "adoption_counts": adoption_counts,
+            "pilot_report": report(db, details=True),
             "active_token": raw_token,
             "root_path": root_path,
         },

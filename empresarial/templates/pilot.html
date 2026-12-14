@@ -1,0 +1,48 @@
+<div id="pilot-reminder" hidden>
+  <button type="button" class="btn btn-secondary" id="pilot-return">Calificar mi experiencia</button>
+</div>
+<dialog id="pilot-dialog" aria-labelledby="pilot-heading" aria-describedby="pilot-description" data-scope="{{ pilot.key }}">
+  <div class="pilot-inner">
+    <div class="pilot-kicker">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 1-2Z"/><path d="M8 9h9M8 13h6"/>
+      </svg>
+      Datapyme · Estudio académico
+    </div>
+    <h2 id="pilot-heading" tabindex="-1">¿Cómo te fue con Datapyme?</h2>
+    <p id="pilot-description">Cuéntanos qué te sirvió y qué podemos mejorar. Participar es voluntario y toma unos 2 minutos.</p>
+    <button type="button" class="pilot-primary" id="pilot-start" autofocus>Ir a calificar <span aria-hidden="true">→</span></button>
+    <form id="pilot-form" hidden>
+      <div id="pilot-actions">
+        <button type="button" data-action="later">Quiero probar primero</button>
+        <button type="button" data-action="decline">Prefiero no participar</button>
+      </div>
+      <p class="pilot-note">Si decides no participar, podrás seguir usando Datapyme y no volveremos a pedirte esta encuesta.</p>
+      {% for key, question in pilot.questions.items() %}
+      <label class="pilot-field">{{ question[0] }}
+        <select name="{{ key }}" required>
+          <option value="">Selecciona una opción</option>
+          {% for option in question[1] %}<option value="{{ option }}">{{ option }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endfor %}
+      <label class="pilot-field">¿Cuánto pagarías al mes por Datapyme? (Opcional)
+        <input name="price" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="Pesos colombianos" aria-describedby="pilot-price-help">
+      </label>
+      <p class="pilot-note" id="pilot-price-help">Escribe 0 si no pagarías. Si no sabes, déjalo en blanco. Esta respuesta no genera cobros.</p>
+      <p class="pilot-note">Comentarios opcionales. Evita nombres, contactos, valores de ventas o información de clientes.</p>
+      {% for key, label in pilot.comments.items() %}
+      <label class="pilot-field">{{ label }}
+        <textarea name="{{ key }}" maxlength="350" rows="2" placeholder="Escribe aquí si lo deseas"></textarea>
+      </label>
+      {% endfor %}
+      <label class="pilot-consent">
+        <input type="checkbox" name="consent" required>
+        <span>Acepto que el equipo de Datapyme analice mis respuestas y cite comentarios sin identificarme en su trabajo de grado. Mi decisión se guarda por separado para evitar duplicados.</span>
+      </label>
+      <button type="submit" class="pilot-primary">Enviar mi opinión</button>
+      <button type="button" class="pilot-link" data-action="later">Volver a Datapyme sin enviar</button>
+    </form>
+    <p id="pilot-error" role="alert" hidden></p>
+  </div>
+</dialog>

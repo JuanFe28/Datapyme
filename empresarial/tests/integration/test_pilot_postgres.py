@@ -37,6 +37,19 @@ def pgclient():
         yield client
 
 
+def test_feedback_survives_pilot_restart():
+    from test_pilot_feedback import URL, valid
+
+    _, url = new_database()
+    with TestClient(create_app(url, testing=True)) as first:
+        headers = account(first)
+        assert 'id="pilot-dialog"' in first.get("/dashboard", headers=headers).text
+        assert first.post(URL, headers=headers, json=valid()).status_code == 201
+    with TestClient(create_app(url, testing=True)) as second:
+        assert 'id="pilot-dialog"' not in second.get("/dashboard", headers=headers).text
+        assert second.post(URL, headers=headers, json=valid()).status_code == 409
+
+
 def setup_stock(client):
     h = account(client)
     assert (

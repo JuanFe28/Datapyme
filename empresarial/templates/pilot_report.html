@@ -1,0 +1,21 @@
+<section class="card" style="margin-bottom:20px;padding:20px" aria-labelledby="pilot-results">
+  <h2 class="section-title" id="pilot-results">Encuesta de experiencia · Piloto</h2>
+  <p style="margin:10px 0"><strong>{{ pilot_report.count }} respuestas</strong> de {{ pilot_report.companies }} empresas distintas.</p>
+  <p style="font-size:14px;line-height:1.5">Experiencias declaradas por los usuarios. Se cuentan por separado de las pruebas observadas de Research Studio. Revisa los comentarios antes de citar y elimina cualquier dato identificable.</p>
+  {% if pilot_report.available %}
+    <a class="btn btn-secondary" style="margin:14px 0" href="{{ root_path | default('') }}/api/admin/pilot/feedback.csv" download>Descargar resultados CSV</a>
+    <details>
+      <summary style="cursor:pointer;font-weight:600">Ver calificaciones y comentarios</summary>
+      {% for label, options in pilot_report.groups %}
+        <h3 style="margin:16px 0 6px;font-size:15px">{{ label }}</h3>
+        {% for option, qty in options %}<div style="padding:3px 0">{{ option }} · <strong>{{ qty }}</strong></div>{% endfor %}
+      {% endfor %}
+      {% for label, entries in pilot_report.comments %}
+        <h3 style="margin:16px 0 6px;font-size:15px">{{ label }}</h3>
+        {% for comment in entries %}<p style="overflow-wrap:anywhere;margin:8px 0">{{ comment }}</p>{% else %}<p>Sin comentarios.</p>{% endfor %}
+      {% endfor %}
+    </details>
+  {% else %}
+    <p style="margin-top:10px">Las calificaciones, los comentarios y el CSV se habilitan al recibir respuestas de {{ pilot_report.minimum }} empresas distintas.</p>
+  {% endif %}
+</section>

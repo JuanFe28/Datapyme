@@ -30,6 +30,7 @@ from app.core.models import (
     UserViewSetting,
     utcnow,
 )
+from app.core.pilot import invitation
 from app.core.schemas import TourCompleteRequest, ViewModeUpdate
 from app.forecast.stats import get_tenant_forecast_payload
 from app.ui.ui_personalization_service import (
@@ -476,6 +477,7 @@ def render_adaptive_dashboard(
             "tenant_name": f"{clean_legal_name} · {tenant.municipality}",
             "company_name": clean_trade_name,
             "current_user": user,
+            "pilot": invitation(db, user, tenant, active_token),
             "company_tax": tax_profile(db, tenant.id),
             "layout_config": layout_cfg,
             "kpi_payload": kpi_payload,

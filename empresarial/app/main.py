@@ -41,6 +41,7 @@ from app.routes import (
     forecast,
     imports,
     inventory,
+    pilot,
     products,
     sales,
 )
@@ -373,6 +374,7 @@ def create_app(database_url: str | None = None, testing: bool = False) -> FastAP
     application.include_router(dashboard.router)
     application.include_router(forecast.router)
     application.include_router(admin.router)
+    application.include_router(pilot.router)
 
     static_dir = ROOT / "static"
     if static_dir.exists():
