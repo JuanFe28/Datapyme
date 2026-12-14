@@ -35,7 +35,14 @@ def live_server():
         server = uvicorn.Server(config)
         t = threading.Thread(target=server.run, daemon=True)
         t.start()
-        time.sleep(1.2)
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline:
+            check_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            ready = check_sock.connect_ex(("127.0.0.1", 8010)) == 0
+            check_sock.close()
+            if ready:
+                break
+            time.sleep(0.1)
         yield
         server.should_exit = True
     else:

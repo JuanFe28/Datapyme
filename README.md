@@ -1,4 +1,8 @@
-# Estado del piloto — 17/11/2026
+# Entrega del 14 de diciembre de 2026
+
+El [informe para revisión y sus soportes](entrega_academica/F_DC_125/README.md) se consultan por separado de la aplicación. El [registro de pruebas](ESTADO_PROYECTO.md) indica el alcance de la verificación local y los pasos para el responsable del servidor.
+
+## Estado histórico del piloto — 17/11/2026
 
 Revisión vigente en [ESTADO_PROYECTO.md](ESTADO_PROYECTO.md). La versión del piloto
 aprobó 96 pruebas Python (incluido PostgreSQL local) y once JavaScript; tiene

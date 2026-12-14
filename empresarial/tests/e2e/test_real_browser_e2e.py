@@ -303,8 +303,14 @@ def test_05_multi_product_cart_in_sale_drawer(page: Page):
     btn_add = page.locator("#btn-add-cart-line")
     expect(btn_add).to_be_visible()
 
-    # Inicialmente hay 1 línea en el carrito
+    # Inicialmente el carrito inicia vacío listo para buscar o agregar manualmente
     rows = page.locator("#sale-cart-items .cart-item-row")
+    expect(rows).to_have_count(0)
+    expect(page.locator("#sale-cart-items .cart-empty-state")).to_be_visible()
+    expect(page.locator("#sale-product-search")).to_be_visible()
+
+    # Agregar primera línea
+    btn_add.click()
     expect(rows).to_have_count(1)
 
     # Agregar segunda línea

@@ -1,3 +1,33 @@
+# Entrega al responsable del repositorio
+
+## Fecha, hora y autor
+
+14 de diciembre de 2026, 9:15 a. m. de Bogotá. Codex para Alvino.
+
+## Fase y actividad del F-DC-124
+
+Revisión del diagnóstico de mercado, del prototipo y de los escenarios financieros. [Material para el equipo](entrega_academica/F_DC_125/README.md).
+
+## Cambios
+
+La rama de entrega incorpora los cinco cambios de la rama principal hasta `2295d04`. Al abrir una venta normal, el carrito queda vacío para buscar el primer artículo. La venta rápida conserva la selección y la práctica toma el producto creado en el tutorial. Una prueba cubre los tres casos. Los documentos académicos están cifrados y excluidos de la imagen Docker.
+
+## Pruebas y alcance
+
+En bases locales de prueba pasaron 71 casos de Research Studio y 115 de unidad, seguridad e integración de Empresarial. Los cuatro casos adicionales de PostgreSQL 17 pasaron en una instancia temporal independiente. Cubrieron ventas simultáneas, anulaciones, restauración de respaldo con IVA e inventario, limpieza de práctica e históricos. La instancia se apagó al terminar. Pasaron 19 pruebas JavaScript y se verificaron 78 saldos en seis escenarios del modelo. El cliente de pruebas de Starlette emitió una advertencia de compatibilidad futura con httpx.
+
+Esta revisión no incluyó un nuevo recorrido de extremo a extremo en navegador ni una comprobación en producción. La evidencia técnica no demuestra adopción por las empresas.
+
+## Arranque y comprobaciones
+
+Con cada entorno de pruebas activo, ejecutar `python -m pytest tests` desde la raíz para Research Studio y `python -m pytest tests/unit tests/security tests/integration` desde `empresarial` para la aplicación comercial. Los cuatro casos de PostgreSQL requieren la instancia sintética dedicada que describe `test_pilot_postgres.py`. Desde la raíz, ejecutar `node --test empresarial/tests/frontend/*.test.cjs` y `node entrega_academica/F_DC_125/test.cjs`.
+
+## Siguiente paso
+
+El responsable del servidor puede revisar la rama `docs/entrega-fdc125-20261212` frente a `main`, comprobar el respaldo y decidir la integración y el despliegue. Tras actualizar, verificar acceso, búsqueda, venta rápida, práctica y separación entre datos de campo y de demostración con una cuenta de prueba. Mantener el material académico fuera del servidor.
+
+---
+
 # Revisión del recorrido y las gráficas
 
 ## Fecha, hora y autor

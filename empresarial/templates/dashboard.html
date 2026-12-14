@@ -36,7 +36,7 @@
 <!-- ========================================== -->
 <!-- SECCIÓN 1: PANEL PRINCIPAL (BENTO ADAPTATIVO) -->
 <!-- ========================================== -->
-<div id="section-home" class="dashboard-module-section"{% if sales_requested %} style="display: none;"{% endif %}>
+<div id="section-home" class="dashboard-module-section"{% if sales_requested or inventory_requested %} style="display: none;"{% endif %}>
   <!-- 1. FRANJA UNIFICADA DE MÉTRICAS (UNIFIED METRIC STRIP) -->
   <section class="metric-strip-container" aria-label="Indicadores Clave de Desempeño">
     {% if layout_config.primary_focus == 'inventory' %}
@@ -281,8 +281,33 @@
       {% if not products | rejectattr('is_training_data') | first %}
       <p class="sales-period-status">Aún no hay productos registrados para mostrar el inventario.</p>
       {% else %}
-      <div style="height: 300px; width: 100%;">
-        <canvas id="inventoryStockChart"></canvas>
+      <div class="inventory-health-strip" id="inventory-health-strip">
+        <div class="inventory-health-pill inventory-health-pill--danger">
+          <span class="inventory-health-pill-label">Agotados</span>
+          <strong class="inventory-health-pill-val" id="inv-health-out">{{ inventory_health.out_of_stock }}</strong>
+        </div>
+        <div class="inventory-health-pill inventory-health-pill--warning">
+          <span class="inventory-health-pill-label">Stock bajo</span>
+          <strong class="inventory-health-pill-val" id="inv-health-low">{{ inventory_health.low_stock }}</strong>
+        </div>
+        <div class="inventory-health-pill inventory-health-pill--ok">
+          <span class="inventory-health-pill-label">Saludables</span>
+          <strong class="inventory-health-pill-val" id="inv-health-ok">{{ inventory_health.healthy }}</strong>
+        </div>
+        <div class="inventory-health-pill">
+          <span class="inventory-health-pill-label">Capital en bodega (costo)</span>
+          <strong class="inventory-health-pill-val price-cell" id="inv-health-value">{{ inventory_health.total_value_cop | cop }}</strong>
+        </div>
+      </div>
+      <div class="inventory-chart-controls" id="inventory-chart-controls">
+        <span style="font-size: 12px; color: var(--ink-secondary);" id="inv-chart-subtitle">Comparativo por producto real frente a su mínimo de seguridad.</span>
+        <div class="inv-chart-mode-group" role="group" aria-label="Vista de gráfica de inventario">
+          <button type="button" class="inv-chart-mode-btn active" data-inv-chart-mode="alerts">Alertas de reposición</button>
+          <button type="button" class="inv-chart-mode-btn" data-inv-chart-mode="top_stock">Mayor stock en bodega</button>
+        </div>
+      </div>
+      <div style="height: 340px; width: 100%;">
+        <canvas id="inventoryStockChart" role="img" aria-label="Comparativo de existencias reales vs stock mínimo por producto"></canvas>
       </div>
       {% endif %}
     </div>
@@ -474,7 +499,7 @@
           </tr>
         </thead>
         <tbody>
-          {% for prod in products %}
+          {% for prod in home_inventory_products %}
           <tr>
             <td style="font-weight: 500; color: var(--ink-muted); font-size: 13px;">{{ prod.sku }}</td>
             <td style="font-weight: 600; color: var(--ink-primary);">
@@ -548,6 +573,12 @@
         </tbody>
       </table>
       </div>
+      {% if (products | length) > 25 %}
+      <div class="sales-pagination" style="border-top: 1px solid rgba(15, 23, 42, 0.08);">
+        <span>Mostrando 25 productos recientes o prioritarios de {{ products | length }} en catálogo.</span>
+        <button type="button" class="btn btn-secondary" data-jump-section="section-inventory">Ver los {{ products | length }} en Inventarios</button>
+      </div>
+      {% endif %}
     </div>
 
     <!-- Sub-vista 2: Últimas Ventas -->
@@ -772,7 +803,7 @@
 <!-- ============================================== -->
 <!-- SECCIÓN 2: MÓDULO COMPLETO DE INVENTARIOS Y KARDEX -->
 <!-- ============================================== -->
-<div id="section-inventory" class="dashboard-module-section" style="display: none;">
+<div id="section-inventory" class="dashboard-module-section"{% if not inventory_requested %} style="display: none;"{% endif %}>
   <div class="module-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
     <div>
       <h2 style="font-size: 20px; font-weight: 600; margin: 0;">Inventarios y Kardex</h2>
@@ -784,7 +815,53 @@
     </button>
   </div>
 
-  <section class="data-table-card">
+  <section class="data-table-card" aria-label="Catálogo e inventario paginado">
+    <form id="inventory-filters-form" class="table-filters-bar" method="get" action="{{ root_path }}/dashboard">
+      <input type="hidden" name="view_mode" value="{{ layout_config.view_mode }}">
+      <input type="hidden" name="inv_page" value="1">
+      <div class="table-filter-group">
+        <label for="inv-filter-q">Buscar producto o SKU</label>
+        <input type="search" id="inv-filter-q" name="inv_q" class="form-input" value="{{ inv_filters.q }}" placeholder="Nombre, SKU o categoría">
+      </div>
+      <div class="table-filter-group">
+        <label for="inv-filter-cat">Categoría</label>
+        <select id="inv-filter-cat" name="inv_cat" class="form-input">
+          <option value="all">Todas las categorías</option>
+          {% for cat in inventory_categories %}
+          <option value="{{ cat }}"{% if inv_filters.cat == cat %} selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="table-filter-group">
+        <label for="inv-filter-status">Estado de stock</label>
+        <select id="inv-filter-status" name="inv_status" class="form-input">
+          <option value="all"{% if inv_filters.status == 'all' %} selected{% endif %}>Todos</option>
+          <option value="out"{% if inv_filters.status == 'out' %} selected{% endif %}>Agotado</option>
+          <option value="low"{% if inv_filters.status == 'low' %} selected{% endif %}>Stock bajo / Alerta</option>
+          <option value="ok"{% if inv_filters.status == 'ok' %} selected{% endif %}>Disponible</option>
+        </select>
+      </div>
+      <div class="table-filter-group">
+        <label for="inv-filter-sort">Ordenar por</label>
+        <select id="inv-filter-sort" name="inv_sort" class="form-input">
+          <option value="stock_asc"{% if inv_filters.sort == 'stock_asc' %} selected{% endif %}>Stock: menor a mayor</option>
+          <option value="stock_desc"{% if inv_filters.sort == 'stock_desc' %} selected{% endif %}>Stock: mayor a menor</option>
+          <option value="sku_asc"{% if inv_filters.sort == 'sku_asc' %} selected{% endif %}>Número de SKU (A–Z)</option>
+          <option value="sku_desc"{% if inv_filters.sort == 'sku_desc' %} selected{% endif %}>Número de SKU (Z–A)</option>
+          <option value="name_asc"{% if inv_filters.sort == 'name_asc' %} selected{% endif %}>Alfabético (A–Z)</option>
+          <option value="name_desc"{% if inv_filters.sort == 'name_desc' %} selected{% endif %}>Alfabético (Z–A)</option>
+          <option value="category_asc"{% if inv_filters.sort == 'category_asc' %} selected{% endif %}>Categoría (A–Z)</option>
+          <option value="price_desc"{% if inv_filters.sort == 'price_desc' %} selected{% endif %}>Precio venta: mayor a menor</option>
+          <option value="price_asc"{% if inv_filters.sort == 'price_asc' %} selected{% endif %}>Precio venta: menor a mayor</option>
+          <option value="margin_desc"{% if inv_filters.sort == 'margin_desc' %} selected{% endif %}>Mayor ganancia unitaria</option>
+        </select>
+      </div>
+      <div class="table-filters-actions">
+        <button type="submit" class="btn btn-primary">Filtrar</button>
+        <a class="btn btn-ghost" href="{{ root_path }}/dashboard?view_mode={{ layout_config.view_mode }}&amp;inv_page=1">Limpiar</a>
+      </div>
+    </form>
+
     <div class="table-responsive">
       <table class="polaris-table">
       <thead>
@@ -801,7 +878,7 @@
         </tr>
       </thead>
       <tbody>
-        {% for prod in products %}
+        {% for prod in inv_products %}
         <tr>
           <td style="font-weight: 500; color: var(--ink-muted);">{{ prod.sku }}</td>
           <td style="font-weight: 600;">{{ prod.name }}</td>
@@ -841,10 +918,34 @@
             </button>
           </td>
         </tr>
+        {% else %}
+        <tr><td colspan="9">No hay productos que coincidan con el filtro aplicado.</td></tr>
         {% endfor %}
       </tbody>
     </table>
     </div>
+    {% if inv_total %}
+    <nav class="sales-pagination" aria-label="Páginas del inventario">
+      <span>{{ inv_offset + 1 }}–{{ inv_offset + (inv_products | length) }} de {{ inv_total }} productos</span>
+      <div class="sales-pagination-actions">
+        {% if inv_page > 1 %}
+        <a class="btn btn-secondary" href="{{ root_path }}/dashboard?{{ inv_base_qs }}&amp;inv_page={{ inv_page - 1 }}">Anterior</a>
+        {% endif %}
+        {% for pnum in inv_page_window %}
+          {% if pnum is none %}
+          <span class="pagination-ellipsis" aria-hidden="true">&#8230;</span>
+          {% elif pnum == inv_page %}
+          <span class="pagination-page-btn is-current" aria-current="page">{{ pnum }}</span>
+          {% else %}
+          <a class="pagination-page-btn" href="{{ root_path }}/dashboard?{{ inv_base_qs }}&amp;inv_page={{ pnum }}">{{ pnum }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if inv_page < inv_pages %}
+        <a class="btn btn-secondary" href="{{ root_path }}/dashboard?{{ inv_base_qs }}&amp;inv_page={{ inv_page + 1 }}">Siguiente</a>
+        {% endif %}
+      </div>
+    </nav>
+    {% endif %}
   </section>
 </div>
 
@@ -864,6 +965,49 @@
   </div>
 
   <section class="data-table-card" aria-label="Historial de ventas">
+    <form id="sales-filters-form" class="table-filters-bar" method="get" action="{{ root_path }}/dashboard">
+      <input type="hidden" name="view_mode" value="{{ layout_config.view_mode }}">
+      <input type="hidden" name="sales_page" value="1">
+      <div class="table-filter-group">
+        <label for="sales-filter-q">Buscar venta o cliente</label>
+        <input type="search" id="sales-filter-q" name="sales_q" class="form-input" value="{{ sales_filters.q }}" placeholder="Ej: #12 o Cliente">
+      </div>
+      <div class="table-filter-group">
+        <label for="sales-filter-payment">Medio de pago</label>
+        <select id="sales-filter-payment" name="sales_payment" class="form-input">
+          <option value="all"{% if sales_filters.payment == 'all' %} selected{% endif %}>Todos</option>
+          <option value="cash"{% if sales_filters.payment == 'cash' %} selected{% endif %}>Efectivo</option>
+          <option value="transfer"{% if sales_filters.payment == 'transfer' %} selected{% endif %}>Transferencia</option>
+          <option value="card"{% if sales_filters.payment == 'card' %} selected{% endif %}>Tarjeta</option>
+          <option value="credit"{% if sales_filters.payment == 'credit' %} selected{% endif %}>Crédito Comercial</option>
+          <option value="mixed"{% if sales_filters.payment == 'mixed' %} selected{% endif %}>Mixto</option>
+        </select>
+      </div>
+      <div class="table-filter-group">
+        <label for="sales-filter-status">Estado</label>
+        <select id="sales-filter-status" name="sales_status" class="form-input">
+          <option value="all"{% if sales_filters.status == 'all' %} selected{% endif %}>Todas</option>
+          <option value="confirmed"{% if sales_filters.status == 'confirmed' %} selected{% endif %}>Confirmadas</option>
+          <option value="historical"{% if sales_filters.status == 'historical' %} selected{% endif %}>Históricas</option>
+          <option value="voided"{% if sales_filters.status == 'voided' %} selected{% endif %}>Anuladas</option>
+        </select>
+      </div>
+      <div class="table-filter-group">
+        <label for="sales-filter-sort">Ordenar por</label>
+        <select id="sales-filter-sort" name="sales_sort" class="form-input">
+          <option value="date_desc"{% if sales_filters.sort == 'date_desc' %} selected{% endif %}>Más recientes primero</option>
+          <option value="date_asc"{% if sales_filters.sort == 'date_asc' %} selected{% endif %}>Más antiguas primero</option>
+          <option value="total_desc"{% if sales_filters.sort == 'total_desc' %} selected{% endif %}>Mayor valor facturado</option>
+          <option value="total_asc"{% if sales_filters.sort == 'total_asc' %} selected{% endif %}>Menor valor facturado</option>
+          <option value="number_desc"{% if sales_filters.sort == 'number_desc' %} selected{% endif %}>Nº venta descendente</option>
+          <option value="number_asc"{% if sales_filters.sort == 'number_asc' %} selected{% endif %}>Nº venta ascendente</option>
+        </select>
+      </div>
+      <div class="table-filters-actions">
+        <button type="submit" class="btn btn-primary">Filtrar</button>
+        <a class="btn btn-ghost" href="{{ root_path }}/dashboard?view_mode={{ layout_config.view_mode }}&amp;sales_page=1">Limpiar</a>
+      </div>
+    </form>
     <div class="table-responsive" tabindex="0" role="region" aria-label="Tabla de ventas">
       <table class="polaris-table data-table">
       <thead>
@@ -918,7 +1062,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9">Aún no hay ventas registradas.</td></tr>
+        <tr><td colspan="9">Aún no hay ventas que coincidan con este criterio.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -928,10 +1072,19 @@
       <span>{{ sales_offset + 1 }}–{{ sales_offset + (sales_history | length) }} de {{ sales_total }} ventas</span>
       <div class="sales-pagination-actions">
         {% if sales_page > 1 %}
-        <a class="btn btn-secondary" href="{{ root_path }}/dashboard?view_mode={{ layout_config.view_mode }}&amp;sales_page={{ sales_page - 1 }}">Anterior</a>
+        <a class="btn btn-secondary" href="{{ root_path }}/dashboard?{{ sales_base_qs }}&amp;sales_page={{ sales_page - 1 }}">Anterior</a>
         {% endif %}
+        {% for pnum in sales_page_window %}
+          {% if pnum is none %}
+          <span class="pagination-ellipsis" aria-hidden="true">&#8230;</span>
+          {% elif pnum == sales_page %}
+          <span class="pagination-page-btn is-current" aria-current="page">{{ pnum }}</span>
+          {% else %}
+          <a class="pagination-page-btn" href="{{ root_path }}/dashboard?{{ sales_base_qs }}&amp;sales_page={{ pnum }}">{{ pnum }}</a>
+          {% endif %}
+        {% endfor %}
         {% if sales_page < sales_pages %}
-        <a class="btn btn-secondary" href="{{ root_path }}/dashboard?view_mode={{ layout_config.view_mode }}&amp;sales_page={{ sales_page + 1 }}">Siguiente</a>
+        <a class="btn btn-secondary" href="{{ root_path }}/dashboard?{{ sales_base_qs }}&amp;sales_page={{ sales_page + 1 }}">Siguiente</a>
         {% endif %}
       </div>
     </nav>
@@ -1287,8 +1440,20 @@
           <span style="font-size: 13px; font-weight: 600; color: var(--ink-primary);">Productos de la Venta</span>
           <button type="button" id="btn-add-cart-line" class="btn btn-secondary" style="font-size: 11px; padding: 4px 10px;">
             <i data-lucide="plus" style="width: 12px; height: 12px;"></i>
-            + Agregar otro producto a esta venta
+            Agregar producto
           </button>
+        </div>
+
+        <!-- Buscador rápido en tiempo real ordenado por SKU -->
+        <div id="sale-search-box" class="sale-search-box">
+          <div class="sale-search-controls">
+            <input type="search" id="sale-product-search" class="form-input" autocomplete="off" placeholder="Buscar por nombre, SKU o categoría...">
+            <label class="sale-in-stock-toggle" for="sale-only-in-stock">
+              <input type="checkbox" id="sale-only-in-stock">
+              <span>Solo con stock</span>
+            </label>
+          </div>
+          <div id="sale-search-results" class="sale-search-results" role="listbox" aria-label="Resultados de productos" style="display: none;"></div>
         </div>
 
         <!-- Contenedor dinámico de líneas del carrito -->
@@ -1303,7 +1468,13 @@
 
         <div class="form-group" style="margin-top: 16px;">
           <label class="form-label" for="sale-customer">Nombre del Cliente / Mostrador</label>
-          <input type="text" id="sale-customer" class="form-input" placeholder="Cliente Mostrador" value="Cliente Mostrador">
+          <input type="text" id="sale-customer" class="form-input" list="sale-customers-datalist" placeholder="Cliente Mostrador" value="Cliente Mostrador">
+          <datalist id="sale-customers-datalist">
+            <option value="Cliente Mostrador">
+            {% for cname in recent_customer_labels %}
+            <option value="{{ cname }}">
+            {% endfor %}
+          </datalist>
         </div>
 
         <div class="form-group">
@@ -1314,6 +1485,19 @@
             <option value="transfer">Transferencia Bancaria</option>
             <option value="credit">Crédito Comercial</option>
           </select>
+        </div>
+
+        <div id="sale-cash-change-box" class="sale-cash-change-box">
+          <label class="form-label" for="sale-cash-tendered">¿Con cuánto paga el cliente? (Opcional)</label>
+          <input type="number" id="sale-cash-tendered" class="form-input" min="0" step="0.01" placeholder="Déjalo vacío si no necesitas calcular vueltas">
+          <div class="sale-cash-quick-pills" role="group" aria-label="Montos rápidos en efectivo">
+            <button type="button" class="sale-cash-quick-btn" data-cash-quick="exact">Exacto</button>
+            <button type="button" class="sale-cash-quick-btn" data-cash-quick="10000">$ 10.000</button>
+            <button type="button" class="sale-cash-quick-btn" data-cash-quick="20000">$ 20.000</button>
+            <button type="button" class="sale-cash-quick-btn" data-cash-quick="50000">$ 50.000</button>
+            <button type="button" class="sale-cash-quick-btn" data-cash-quick="100000">$ 100.000</button>
+          </div>
+          <div id="sale-cash-change-display" class="sale-cash-change-display"></div>
         </div>
 
         <!-- Resumen de Liquidación -->
@@ -1545,9 +1729,14 @@
             Análisis de tu archivo completado: Se encontraron 0 productos y 0 ventas registradas
           </div>
 
+          <div id="unified-hidden-sheets-box" class="unified-hidden-sheets-box" style="display: none;">
+            <div id="unified-hidden-sheets-msg"></div>
+            <div id="unified-hidden-sheets-list" class="unified-hidden-sheets-list"></div>
+          </div>
+
           <div id="unified-products-preview-wrap" style="margin-bottom: 12px; display: none;">
             <div style="font-size: 12px; font-weight: 600; color: var(--ink-primary); margin-bottom: 6px;">
-              Productos detectados (puedes ajustar el costo unitario y el stock actual antes de guardar)
+              Productos detectados (puedes ajustar precio de venta, costo de compra y stock actual antes de guardar)
             </div>
             <div class="preview-table-container">
               <table id="unified-products-preview-table" class="preview-table">
@@ -1555,8 +1744,8 @@
                   <tr>
                     <th>Producto</th>
                     <th>Unid. Vendidas</th>
-                    <th>Precio Venta Sugerido</th>
-                    <th>Costo Unitario Estimado (COP)</th>
+                    <th>Precio Venta (COP)</th>
+                    <th>Costo Compra (COP)</th>
                     <th>Stock Actual</th>
                   </tr>
                 </thead>
