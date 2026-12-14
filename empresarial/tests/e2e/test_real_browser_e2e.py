@@ -571,7 +571,7 @@ def test_10_spotlight_tour_and_cash_simulator(page: Page):
     page.locator("#btn-tour-next").click()
     final_btn = page.locator("#btn-tour-purge-training")
     expect(final_btn).to_be_visible()
-    expect(final_btn).to_have_text("Borrar datos de práctica (Dejar mi cuenta 100% en limpio)")
+    expect(final_btn).to_have_text("Borrar solo los datos de práctica")
     btn_fit = final_btn.evaluate(
         "el => ({ ws: window.getComputedStyle(el).whiteSpace, sw: el.scrollWidth, cw: el.clientWidth })"
     )
